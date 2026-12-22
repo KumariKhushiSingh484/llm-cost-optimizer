@@ -9,32 +9,27 @@ import {
   type WorkloadInput,
 } from "@/lib/cost-engine";
 
-function getTestModel(
-  predicate: (model: ProviderModel) => boolean = () => true
+function getModel(
+  provider: string,
+  tier: ProviderModel["tier"]
 ): ProviderModel {
-  const candidates = MODEL_CATALOGUE.filter(
-    (model) =>
-      model.pricingVerified &&
-      model.availability === "production" &&
-      model.inputPricePerMillion > 0 &&
-      model.outputPricePerMillion > 0 &&
-      predicate(model)
+  const model = MODEL_CATALOGUE.find(
+    (candidate) =>
+      candidate.provider === provider &&
+      candidate.tier === tier &&
+      candidate.pricingVerified &&
+      candidate.availability === "production" &&
+      candidate.inputPricePerMillion > 0 &&
+      candidate.outputPricePerMillion > 0
   );
 
-  if (candidates.length === 0) {
-    throw new Error("No suitable verified production model found.");
+  if (!model) {
+    throw new Error(
+      `No verified production ${tier} model found for ${provider}.`
+    );
   }
 
-  // Select the lowest-cost model in its provider.
-  const sorted = candidates.sort((a, b) => {
-    const providerCostA =
-      a.inputPricePerMillion + a.outputPricePerMillion;
-    const providerCostB =
-      b.inputPricePerMillion + b.outputPricePerMillion;
-    return providerCostA - providerCostB;
-  });
-
-  return sorted[0];
+  return model;
 }
 
 function getWorkload(
@@ -49,41 +44,72 @@ function getWorkload(
     inputTokens: "1000",
     outputTokens: "500",
     taskType: "Chat",
-    quality: "Good enough",
+    quality: "Good enough is fine",
     cacheShare: "0",
     batchShare: "0",
     ...overrides,
   };
 }
 
-function calculateStandardCost(model: ProviderModel): number {
+function calculateStandardCost(
+  model: ProviderModel,
+  requests = 10000,
+  inputTokens = 1000,
+  outputTokens = 500
+): number {
   return (
-    (10000 * 1000 * model.inputPricePerMillion) / 1_000_000 +
-    (10000 * 500 * model.outputPricePerMillion) / 1_000_000
+    (requests * inputTokens * model.inputPricePerMillion +
+      requests * outputTokens * model.outputPricePerMillion) /
+    1_000_000
+  );
+}
+
+function expectSavingsToReconcile(
+  item: ReturnType<typeof calculateWorkloadCost>["breakdown"][number]
+) {
+  const components =
+    item.modelDowngradeSavings +
+    item.batchSavings +
+    item.routingSavings +
+    item.cachingSavings +
+    item.committedCapacitySavings;
+
+  expect(components).toBeCloseTo(item.totalSavings, 6);
+
+  expect(item.totalSavings).toBeCloseTo(
+    item.currentMonthlyCost - item.optimizedMonthlyCost,
+    6
   );
 }
 
 describe("Cost Engine", () => {
-  const model = getTestModel();
+  const openAIFlagship = getModel("OpenAI", "flagship");
 
-  it("calculates the current monthly cost correctly", () => {
-    const result = calculateWorkloadCost([getWorkload(model)]);
+  it("calculates current monthly cost correctly", () => {
+    const result = calculateWorkloadCost([
+      getWorkload(openAIFlagship),
+    ]);
 
     expect(result.currentMonthlyCost).toBeCloseTo(
-      calculateStandardCost(model)
+      calculateStandardCost(openAIFlagship)
     );
   });
 
   it("calculates annual savings as twelve times monthly savings", () => {
-    const result = calculateWorkloadCost([getWorkload(model)]);
+    const result = calculateWorkloadCost([
+      getWorkload(openAIFlagship),
+    ]);
 
     expect(result.annualSavings).toBeCloseTo(
       result.monthlySavings * 12
     );
   });
 
-  it("applies the illustrative 20% committed-capacity discount", () => {
-    const result = calculateWorkloadCost([getWorkload(model)]);
+  it("applies the illustrative 20% committed-capacity discount once", () => {
+    const result = calculateWorkloadCost([
+      getWorkload(openAIFlagship),
+    ]);
+
     const item = result.breakdown[0];
 
     expect(item.committedCapacitySavings).toBeCloseTo(
@@ -93,7 +119,9 @@ describe("Cost Engine", () => {
 
   it("does not apply batch savings when batch share is zero", () => {
     const result = calculateWorkloadCost([
-      getWorkload(model, { batchShare: "0" }),
+      getWorkload(openAIFlagship, {
+        batchShare: "0",
+      }),
     ]);
 
     expect(result.breakdown[0].batchSavings).toBe(0);
@@ -101,39 +129,49 @@ describe("Cost Engine", () => {
 
   it("does not apply caching savings when cache share is zero", () => {
     const result = calculateWorkloadCost([
-      getWorkload(model, { cacheShare: "0" }),
+      getWorkload(openAIFlagship, {
+        cacheShare: "0",
+      }),
     ]);
 
     expect(result.breakdown[0].cachingSavings).toBe(0);
   });
 
-  it("does not report negative optimization savings", () => {
-    const result = calculateWorkloadCost([getWorkload(model)]);
+  it("never reports negative savings", () => {
+    const result = calculateWorkloadCost([
+      getWorkload(openAIFlagship),
+    ]);
 
     expect(result.monthlySavings).toBeGreaterThanOrEqual(0);
+
     expect(result.optimizedMonthlyCost).toBeLessThanOrEqual(
       result.currentMonthlyCost
     );
   });
 
-  it("keeps total savings equal to current cost minus optimized cost", () => {
-    const result = calculateWorkloadCost([getWorkload(model)]);
+  it("keeps headline savings equal to current cost minus optimized cost", () => {
+    const result = calculateWorkloadCost([
+      getWorkload(openAIFlagship),
+    ]);
 
     expect(result.monthlySavings).toBeCloseTo(
-      result.currentMonthlyCost - result.optimizedMonthlyCost
+      result.currentMonthlyCost -
+        result.optimizedMonthlyCost
     );
   });
 
-  it("throws an error when no workloads are provided", () => {
+  it("throws when no workloads are provided", () => {
     expect(() => calculateWorkloadCost([])).toThrow(
       "Add at least one workload"
     );
   });
 
-  it("throws an error when the selected provider does not match the model", () => {
+  it("throws when provider does not match selected model", () => {
     expect(() =>
       calculateWorkloadCost([
-        getWorkload(model, { provider: "Invalid Provider" }),
+        getWorkload(openAIFlagship, {
+          provider: "Invalid Provider",
+        }),
       ])
     ).toThrow("does not match the selected provider");
   });
@@ -141,7 +179,9 @@ describe("Cost Engine", () => {
   it("rejects negative monthly requests", () => {
     expect(() =>
       calculateWorkloadCost([
-        getWorkload(model, { requests: "-100" }),
+        getWorkload(openAIFlagship, {
+          requests: "-100",
+        }),
       ])
     ).toThrow();
   });
@@ -149,46 +189,284 @@ describe("Cost Engine", () => {
   it("rejects decimal request counts", () => {
     expect(() =>
       calculateWorkloadCost([
-        getWorkload(model, { requests: "100.5" }),
+        getWorkload(openAIFlagship, {
+          requests: "100.5",
+        }),
       ])
     ).toThrow("whole numbers");
   });
 
-  it("rejects a percentage greater than 100", () => {
+  it("rejects percentages greater than 100", () => {
     expect(() =>
       calculateWorkloadCost([
-        getWorkload(model, { cacheShare: "101" }),
+        getWorkload(openAIFlagship, {
+          cacheShare: "101",
+        }),
       ])
     ).toThrow("cannot exceed 100%");
   });
 
-  it("rejects a negative batch percentage", () => {
+  it("rejects negative batch percentage", () => {
     expect(() =>
       calculateWorkloadCost([
-        getWorkload(model, { batchShare: "-1" }),
+        getWorkload(openAIFlagship, {
+          batchShare: "-1",
+        }),
       ])
     ).toThrow();
   });
 
-  it("excludes a model whose pricing is not verified", () => {
+  it("excludes an unknown model", () => {
     expect(() =>
       calculateWorkloadCost([
-        getWorkload(model, { model: "unverified-test-model" }),
+        getWorkload(openAIFlagship, {
+          model: "unknown-test-model",
+        }),
       ])
     ).toThrow("No workload could be calculated");
   });
 
   it("calculates multiple workloads together", () => {
-    const secondModel = getTestModel(
-      (candidate) => candidate.provider !== model.provider
+    const anthropicFlagship = getModel(
+      "Anthropic",
+      "flagship"
     );
 
     const result = calculateWorkloadCost([
-      getWorkload(model),
-      getWorkload(secondModel, { id: "second-workload" }),
+      getWorkload(openAIFlagship),
+      getWorkload(anthropicFlagship, {
+        id: "second-workload",
+      }),
     ]);
 
     expect(result.breakdown).toHaveLength(2);
     expect(result.currentMonthlyCost).toBeGreaterThan(0);
+  });
+
+  it("does not apply routing to frontier workloads", () => {
+    const result = calculateWorkloadCost([
+      getWorkload(openAIFlagship, {
+        quality: "Must stay frontier",
+      }),
+    ]);
+
+    expect(result.breakdown[0].routingSavings).toBe(0);
+  });
+
+  it("keeps savings components reconciled across optimizations", () => {
+    const result = calculateWorkloadCost([
+      getWorkload(openAIFlagship, {
+        cacheShare: "50",
+        batchShare: "50",
+      }),
+    ]);
+
+    expectSavingsToReconcile(result.breakdown[0]);
+  });
+
+  it("does not recommend preview models as replacements", () => {
+    const groqFlagship = getModel(
+      "Hosted Open-Weight",
+      "flagship"
+    );
+
+    const result = calculateWorkloadCost([
+      getWorkload(groqFlagship),
+    ]);
+
+    expect(result.breakdown[0].recommendedModel).not.toContain(
+      "Qwen 3.8"
+    );
+  });
+
+  it("does not apply batch discount without published batch rates", () => {
+    const mistralFlagship = getModel(
+      "Mistral",
+      "flagship"
+    );
+
+    const result = calculateWorkloadCost([
+      getWorkload(mistralFlagship, {
+        batchShare: "100",
+      }),
+    ]);
+
+    expect(result.breakdown[0].batchSavings).toBe(0);
+  });
+
+  it("accepts cache-hit pricing without a separate cache-write rate", () => {
+    const deepseekFlagship = getModel(
+      "DeepSeek",
+      "flagship"
+    );
+
+    const result = calculateWorkloadCost([
+      getWorkload(deepseekFlagship, {
+        cacheShare: "50",
+        quality: "Must stay frontier",
+      }),
+    ]);
+
+    expect(result.breakdown[0].cachingSavings).toBeGreaterThan(0);
+  });
+
+  it("handles 100% batch share without routing or caching", () => {
+    const result = calculateWorkloadCost([
+      getWorkload(openAIFlagship, {
+        batchShare: "100",
+        cacheShare: "100",
+      }),
+    ]);
+
+    const item = result.breakdown[0];
+
+    expect(item.routingSavings).toBe(0);
+    expect(item.cachingSavings).toBe(0);
+    expectSavingsToReconcile(item);
+  });
+
+  it("excludes preview-only selected models", () => {
+    const preview = MODEL_CATALOGUE.find(
+      (candidate) =>
+        candidate.availability === "preview" &&
+        candidate.pricingVerified
+    );
+
+    if (!preview) {
+      throw new Error(
+        "Expected a verified preview model in catalogue."
+      );
+    }
+
+    expect(() =>
+      calculateWorkloadCost([
+        getWorkload(preview),
+      ])
+    ).toThrow("No workload could be calculated");
+  });
+
+  it("produces positive routing savings for eligible workloads", () => {
+    const result = calculateWorkloadCost([
+      getWorkload(openAIFlagship, {
+        quality: "Good enough is fine",
+        taskType: "Chat",
+      }),
+    ]);
+
+    expect(result.breakdown[0].routingSavings).toBeGreaterThan(0);
+    expectSavingsToReconcile(result.breakdown[0]);
+  });
+
+  it("does not route batch-eligible requests", () => {
+    const result = calculateWorkloadCost([
+      getWorkload(openAIFlagship, {
+        batchShare: "100",
+        quality: "Good enough is fine",
+      }),
+    ]);
+
+    expect(result.breakdown[0].routingSavings).toBe(0);
+  });
+
+  it("does not apply caching when a single cache write is more expensive", () => {
+    const result = calculateWorkloadCost([
+      getWorkload(openAIFlagship, {
+        requests: "1",
+        inputTokens: "1000",
+        outputTokens: "0",
+        cacheShare: "100",
+        quality: "Must stay frontier",
+      }),
+    ]);
+
+    expect(result.breakdown[0].cachingSavings).toBe(0);
+
+    expect(
+      result.breakdown[0].assumptions.some((assumption) =>
+        assumption.includes("Caching was not applied")
+      )
+    ).toBe(true);
+
+    expectSavingsToReconcile(result.breakdown[0]);
+  });
+
+  it("rejects an invalid task type", () => {
+    expect(() =>
+      calculateWorkloadCost([
+        getWorkload(openAIFlagship, {
+          taskType: "Invalid task",
+        }),
+      ])
+    ).toThrow("valid task type");
+  });
+
+  it("rejects an invalid quality requirement", () => {
+    expect(() =>
+      calculateWorkloadCost([
+        getWorkload(openAIFlagship, {
+          quality: "Invalid quality",
+        }),
+      ])
+    ).toThrow("valid quality requirement");
+  });
+
+  it("supports zero input tokens", () => {
+    const result = calculateWorkloadCost([
+      getWorkload(openAIFlagship, {
+        inputTokens: "0",
+        outputTokens: "500",
+        quality: "Must stay frontier",
+      }),
+    ]);
+
+    expect(result.currentMonthlyCost).toBeCloseTo(
+      calculateStandardCost(openAIFlagship, 10000, 0, 500)
+    );
+  });
+
+  it("supports zero output tokens", () => {
+    const result = calculateWorkloadCost([
+      getWorkload(openAIFlagship, {
+        inputTokens: "1000",
+        outputTokens: "0",
+        quality: "Must stay frontier",
+      }),
+    ]);
+
+    expect(result.currentMonthlyCost).toBeCloseTo(
+      calculateStandardCost(openAIFlagship, 10000, 1000, 0)
+    );
+  });
+
+  it("continues calculating valid workloads when another model is unverified", () => {
+    const result = calculateWorkloadCost([
+      getWorkload(openAIFlagship),
+      getWorkload(openAIFlagship, {
+        id: "unverified-workload",
+        model: "unverified-test-model",
+      }),
+    ]);
+
+    expect(result.breakdown).toHaveLength(1);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain("excluded");
+  });
+
+  it("keeps savings components reconciled for different allocation shares", () => {
+    const combinations = [
+      { batchShare: "0", cacheShare: "100" },
+      { batchShare: "25", cacheShare: "75" },
+      { batchShare: "50", cacheShare: "50" },
+      { batchShare: "75", cacheShare: "25" },
+      { batchShare: "100", cacheShare: "100" },
+    ];
+
+    for (const combination of combinations) {
+      const result = calculateWorkloadCost([
+        getWorkload(openAIFlagship, combination),
+      ]);
+
+      expectSavingsToReconcile(result.breakdown[0]);
+    }
   });
 });

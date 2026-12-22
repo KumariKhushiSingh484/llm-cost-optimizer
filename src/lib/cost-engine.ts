@@ -22,19 +22,15 @@ export type CostBreakdown = {
   workloadId: string;
   currentModel: string;
   recommendedModel: string;
-
   currentMonthlyCost: number;
   optimizedMonthlyCost: number;
-
   modelDowngradeSavings: number;
   batchSavings: number;
   routingSavings: number;
   cachingSavings: number;
   committedCapacitySavings: number;
-
   totalSavings: number;
   annualSavings: number;
-
   assumptions: string[];
   reasons: string[];
 };
@@ -55,12 +51,13 @@ type Volume = {
   outputTokens: number;
 };
 
-type OptimizationCosts = {
+type Allocation = {
   total: number;
   batchSavings: number;
   routingSavings: number;
   cachingSavings: number;
   assumptions: string[];
+  reasons: string[];
 };
 
 const MILLION = 1_000_000;
@@ -68,9 +65,23 @@ const MILLION = 1_000_000;
 // Assignment assumption, not a provider-specific quote.
 const COMMITTED_CAPACITY_DISCOUNT = 0.20;
 
-// Explicit illustrative routing assumption.
-// 30% of eligible requests are treated as simple requests.
+// Illustrative assumption: 30% of eligible requests are simple requests.
 const EASY_REQUEST_ROUTING_SHARE = 0.30;
+
+const TASK_TYPES = [
+  "Chat",
+  "Classification / Extraction",
+  "Summarisation",
+  "Code Generation",
+  "RAG / Q&A",
+  "Agentic / Multi-step",
+] as const;
+
+const QUALITY_OPTIONS = [
+  "Must stay frontier",
+  "Good enough is fine",
+  "Cheapest that works",
+] as const;
 
 const TIER_RANK: Record<ProviderModel["tier"], number> = {
   smallest: 1,
@@ -79,10 +90,16 @@ const TIER_RANK: Record<ProviderModel["tier"], number> = {
 };
 
 function parseNumber(value: string, fieldName: string): number {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new Error(`${fieldName} is required.`);
+  }
+
   const parsed = Number(value);
 
   if (!Number.isFinite(parsed) || parsed < 0) {
-    throw new Error(`${fieldName} must be a valid non-negative number.`);
+    throw new Error(
+      `${fieldName} must be a valid non-negative number.`
+    );
   }
 
   return parsed;
@@ -109,11 +126,15 @@ function readVolume(workload: WorkloadInput): Volume {
     !Number.isSafeInteger(inputTokens) ||
     !Number.isSafeInteger(outputTokens)
   ) {
-    throw new Error("Request and token counts must be whole numbers.");
+    throw new Error(
+      "Request and token counts must be whole numbers."
+    );
   }
 
   if (requests <= 0) {
-    throw new Error("Monthly requests must be greater than zero.");
+    throw new Error(
+      "Monthly requests must be greater than zero."
+    );
   }
 
   return {
@@ -123,17 +144,40 @@ function readVolume(workload: WorkloadInput): Volume {
   };
 }
 
-function validatePercentage(value: string, fieldName: string): number {
+function validatePercentage(
+  value: string,
+  fieldName: string
+): number {
   const parsed = parseNumber(value, fieldName);
 
   if (parsed > 100) {
-    throw new Error(`${fieldName} cannot exceed 100%.`);
+    throw new Error(
+      `${fieldName} cannot exceed 100%.`
+    );
   }
 
   return parsed / 100;
 }
 
-function costAtStandardRates(
+function validateWorkloadOptions(workload: WorkloadInput): void {
+  if (
+    !TASK_TYPES.includes(
+      workload.taskType as (typeof TASK_TYPES)[number]
+    )
+  ) {
+    throw new Error("Please select a valid task type.");
+  }
+
+  if (
+    !QUALITY_OPTIONS.includes(
+      workload.quality as (typeof QUALITY_OPTIONS)[number]
+    )
+  ) {
+    throw new Error("Please select a valid quality requirement.");
+  }
+}
+
+function standardCost(
   model: ProviderModel,
   volume: Volume
 ): number {
@@ -149,10 +193,16 @@ function costAtStandardRates(
       model.outputPricePerMillion) /
     MILLION;
 
-  return inputCost + outputCost;
+  const total = inputCost + outputCost;
+
+  if (!Number.isFinite(total)) {
+    throw new Error("Calculated cost exceeds the supported numeric range.");
+  }
+
+  return total;
 }
 
-function costAtBatchRates(
+function batchCost(
   model: ProviderModel,
   volume: Volume
 ): number | null {
@@ -178,49 +228,68 @@ function costAtBatchRates(
   return inputCost + outputCost;
 }
 
+function costForRequests(
+  model: ProviderModel,
+  requests: number,
+  inputTokens: number,
+  outputTokens: number
+): number {
+  return standardCost(model, {
+    requests,
+    inputTokens,
+    outputTokens,
+  });
+}
+
 function getCheaperModel(
-  currentModel: ProviderModel,
+  current: ProviderModel,
   quality: string,
-  taskType: string
+  taskType: string,
+  volume: Volume
 ): ProviderModel | null {
   if (quality === "Must stay frontier") {
     return null;
   }
 
-  // Conservative rule for code and agentic workloads.
-  const maximumTier =
+  const isComplexTask =
     taskType === "Code Generation" ||
-    taskType === "Agentic / Multi-step"
+    taskType === "Agentic / Multi-step";
+
+  const maxTier =
+    isComplexTask
       ? 2
       : quality === "Cheapest that works"
         ? 1
         : 2;
 
-  const candidates = MODEL_CATALOGUE.filter(
-    (model) =>
-      model.pricingVerified &&
-      model.provider === currentModel.provider &&
-      model.id !== currentModel.id &&
-      TIER_RANK[model.tier] <= maximumTier
-  );
+  const currentCost = standardCost(current, volume);
 
-  const sorted = candidates.sort((a, b) => {
-    const costA =
-      a.inputPricePerMillion + a.outputPricePerMillion;
+  const candidates = MODEL_CATALOGUE
+    .filter(
+      (candidate) =>
+        candidate.pricingVerified &&
+        candidate.availability === "production" &&
+        candidate.provider === current.provider &&
+        candidate.id !== current.id &&
+        candidate.inputPricePerMillion > 0 &&
+        candidate.outputPricePerMillion > 0 &&
+        TIER_RANK[candidate.tier] <= maxTier
+    )
+    .map((candidate) => ({
+      candidate,
+      cost: standardCost(candidate, volume),
+    }))
+    .filter((item) => item.cost < currentCost)
+    .sort((a, b) => a.cost - b.cost);
 
-    const costB =
-      b.inputPricePerMillion + b.outputPricePerMillion;
-
-    return costA - costB;
-  });
-
-  return sorted[0] ?? null;
+  return candidates[0]?.candidate ?? null;
 }
 
 function getRoutingModel(
-  currentModel: ProviderModel,
+  current: ProviderModel,
   quality: string,
-  taskType: string
+  taskType: string,
+  volume: Volume
 ): ProviderModel | null {
   if (
     quality === "Must stay frontier" ||
@@ -230,94 +299,184 @@ function getRoutingModel(
     return null;
   }
 
-  const candidates = MODEL_CATALOGUE.filter(
-    (model) =>
-      model.pricingVerified &&
-      model.tier === "smallest" &&
-      model.id !== currentModel.id &&
-      model.inputPricePerMillion > 0 &&
-      model.outputPricePerMillion > 0
-  );
+  const currentCost = standardCost(current, volume);
 
-  const sorted = candidates.sort((a, b) => {
-    const costA =
-      a.inputPricePerMillion + a.outputPricePerMillion;
+  const candidates = MODEL_CATALOGUE
+    .filter(
+      (candidate) =>
+        candidate.pricingVerified &&
+        candidate.availability === "production" &&
+        candidate.tier === "smallest" &&
+        candidate.id !== current.id &&
+        candidate.inputPricePerMillion > 0 &&
+        candidate.outputPricePerMillion > 0
+    )
+    .map((candidate) => ({
+      candidate,
+      cost: standardCost(candidate, volume),
+    }))
+    .filter((item) => item.cost < currentCost)
+    .sort((a, b) => a.cost - b.cost);
 
-    const costB =
-      b.inputPricePerMillion + b.outputPricePerMillion;
-
-    return costA - costB;
-  });
-
-  return sorted[0] ?? null;
+  return candidates[0]?.candidate ?? null;
 }
 
-function calculateCachingCost(
+/**
+ * Cache estimate:
+ *
+ * 1. Non-repeated tokens use standard input pricing.
+ * 2. If a separate cache-write rate exists, one shared-prefix write
+ *    is assumed per workload line per month.
+ * 3. Remaining repeated-prefix tokens use cached-input pricing.
+ * 4. If no separate write rate exists, the first request's repeated
+ *    prefix is priced as a cache miss at standard input pricing.
+ *
+ * If caching would increase cost, the engine does not apply it.
+ * Actual TTL expiry, eviction and prefix mismatch can increase costs.
+ */
+function cachedInputCost(
   model: ProviderModel,
   requests: number,
   inputTokens: number,
-  outputTokens: number,
   cacheShare: number
-): number | null {
+): {
+  cost: number;
+  applied: boolean;
+  assumption?: string;
+} {
+  const standardInputCost =
+    (requests * inputTokens * model.inputPricePerMillion) /
+    MILLION;
+
   if (
     cacheShare <= 0 ||
-    model.cachedInputPricePerMillion === null ||
-    model.cacheWritePricePerMillion === null
+    model.cachedInputPricePerMillion === null
   ) {
-    return null;
+    return {
+      cost: standardInputCost,
+      applied: false,
+    };
   }
 
-  const repeatedTokens =
-    requests * inputTokens * cacheShare;
+  const repeatedPerRequest =
+    inputTokens * cacheShare;
 
-  const nonRepeatedTokens =
-    requests * inputTokens - repeatedTokens;
+  const repeatedTotal =
+    requests * repeatedPerRequest;
 
-  const normalInputCost =
-    (nonRepeatedTokens * model.inputPricePerMillion) /
+  const nonRepeatedTotal =
+    requests * inputTokens - repeatedTotal;
+
+  const normalCost =
+    (nonRepeatedTotal *
+      model.inputPricePerMillion) /
     MILLION;
 
-  const cacheReadCost =
-    (repeatedTokens * model.cachedInputPricePerMillion) /
-    MILLION;
+  let repeatedCost: number;
+  let assumption: string;
 
-  // Conservative assumption: one cache write per request.
-  // Actual cache-write frequency depends on application behaviour.
-  const cacheWriteCost =
-    (repeatedTokens * model.cacheWritePricePerMillion) /
-    MILLION;
+  if (model.cacheWritePricePerMillion !== null) {
+    const firstWrite = Math.min(
+      repeatedTotal,
+      repeatedPerRequest
+    );
 
-  const outputCost =
-    (requests * outputTokens * model.outputPricePerMillion) /
-    MILLION;
+    const cacheReads = Math.max(
+      0,
+      repeatedTotal - firstWrite
+    );
 
-  return normalInputCost + cacheReadCost + cacheWriteCost + outputCost;
+    const writeCost =
+      (firstWrite *
+        model.cacheWritePricePerMillion) /
+      MILLION;
+
+    const readCost =
+      (cacheReads *
+        model.cachedInputPricePerMillion) /
+      MILLION;
+
+    repeatedCost = writeCost + readCost;
+
+    assumption =
+      "Cache estimate assumes one cache write for the shared prefix per workload line per month. Remaining repeated-prefix tokens use the published cache-hit rate. Actual TTL expiry and eviction may increase cost.";
+  } else {
+    const firstMiss = Math.min(
+      repeatedTotal,
+      repeatedPerRequest
+    );
+
+    const cacheHits = Math.max(
+      0,
+      repeatedTotal - firstMiss
+    );
+
+    const missCost =
+      (firstMiss * model.inputPricePerMillion) /
+      MILLION;
+
+    const hitCost =
+      (cacheHits *
+        model.cachedInputPricePerMillion) /
+      MILLION;
+
+    repeatedCost = missCost + hitCost;
+
+    assumption =
+      "Provider publishes a cache-hit rate but no separate write fee. The first request's repeated prefix is priced as a cache miss; subsequent requests use the published cache-hit rate. Actual cache expiry may increase cost.";
+  }
+
+  const estimatedCost = normalCost + repeatedCost;
+
+  // Do not claim savings or apply caching when its estimate is
+  // more expensive than standard input pricing.
+  if (estimatedCost >= standardInputCost) {
+    return {
+      cost: standardInputCost,
+      applied: false,
+      assumption:
+        "Caching was not applied because the estimated cache-write and cache-hit charges do not reduce input cost.",
+    };
+  }
+
+  return {
+    cost: estimatedCost,
+    applied: true,
+    assumption,
+  };
 }
 
-function calculateOptimizationCosts(
+function calculateOptimizations(
   model: ProviderModel,
   volume: Volume,
   cacheShare: number,
   batchShare: number,
   quality: string,
   taskType: string
-): OptimizationCosts {
+): Allocation {
   const assumptions: string[] = [];
-
-  const standardCost = costAtStandardRates(model, volume);
+  const reasons: string[] = [];
 
   let batchSavings = 0;
   let routingSavings = 0;
   let cachingSavings = 0;
 
-  // ------------------------------------------------
-  // 1. Batch allocation
-  // ------------------------------------------------
+  // 1. Batch allocation.
+  const requestedBatchRequests =
+    volume.requests * batchShare;
 
-  const batchRequests = volume.requests * batchShare;
-  const requestsAfterBatch = volume.requests - batchRequests;
+  const hasBatchRates =
+    model.batchInputPricePerMillion !== null &&
+    model.batchOutputPricePerMillion !== null;
 
-  let batchCost = 0;
+  const batchRequests = hasBatchRates
+    ? requestedBatchRequests
+    : 0;
+
+  const nonBatchRequests =
+    volume.requests - batchRequests;
+
+  let total = 0;
 
   if (batchRequests > 0) {
     const batchVolume: Volume = {
@@ -326,62 +485,73 @@ function calculateOptimizationCosts(
       outputTokens: volume.outputTokens,
     };
 
-    const batchRateCost = costAtBatchRates(model, batchVolume);
+    const pricedBatch = batchCost(model, batchVolume);
+    const baselineBatch = standardCost(model, batchVolume);
 
-    if (batchRateCost !== null) {
-      batchCost = batchRateCost;
-      batchSavings =
-        costAtStandardRates(model, batchVolume) - batchCost;
+    const actualBatchCost = pricedBatch ?? baselineBatch;
 
+    total += actualBatchCost;
+
+    batchSavings = Math.max(
+      0,
+      baselineBatch - actualBatchCost
+    );
+
+    if (batchSavings > 0) {
       assumptions.push(
-        "Batch pricing is applied only to batch-eligible requests."
+        "Published provider Batch API rates are applied only to the batch-eligible share."
       );
-    } else {
-      batchCost = costAtStandardRates(model, batchVolume);
 
-      assumptions.push(
-        `${model.name} has no verified batch rates; batch savings are zero.`
+      reasons.push(
+        "Batch processing reduces the cost of eligible requests."
       );
     }
   }
 
-  // ------------------------------------------------
-  // 2. Routing allocation
-  // ------------------------------------------------
+  if (
+    requestedBatchRequests > 0 &&
+    !hasBatchRates
+  ) {
+    assumptions.push(
+      `${model.name} has no verified Batch API rates; the batch-eligible share receives no batch discount.`
+    );
+  }
 
-  const routingCandidate = getRoutingModel(
+  // 2. Routing applies only to non-batch requests.
+  const routingModel = getRoutingModel(
     model,
     quality,
-    taskType
+    taskType,
+    volume
   );
 
-  const routeShare =
-    routingCandidate !== null
-      ? EASY_REQUEST_ROUTING_SHARE
+  const routedRequests =
+    routingModel !== null
+      ? nonBatchRequests * EASY_REQUEST_ROUTING_SHARE
       : 0;
 
-  const routingRequests =
-    requestsAfterBatch * routeShare;
+  const remainingRequests =
+    nonBatchRequests - routedRequests;
 
-  const requestsAfterRouting =
-    requestsAfterBatch - routingRequests;
+  if (
+    routedRequests > 0 &&
+    routingModel !== null
+  ) {
+    const originalRouteCost = costForRequests(
+      model,
+      routedRequests,
+      volume.inputTokens,
+      volume.outputTokens
+    );
 
-  let routingCost = 0;
+    const cheaperRouteCost = costForRequests(
+      routingModel,
+      routedRequests,
+      volume.inputTokens,
+      volume.outputTokens
+    );
 
-  if (routingRequests > 0 && routingCandidate) {
-    const routedVolume: Volume = {
-      requests: routingRequests,
-      inputTokens: volume.inputTokens,
-      outputTokens: volume.outputTokens,
-    };
-
-    const originalRouteCost =
-      costAtStandardRates(model, routedVolume);
-
-    const cheaperRouteCost =
-      costAtStandardRates(routingCandidate, routedVolume);
-
-    routingCost = cheaperRouteCost;
+    total += cheaperRouteCost;
 
     routingSavings = Math.max(
       0,
@@ -390,76 +560,76 @@ function calculateOptimizationCosts(
 
     assumptions.push(
       `Illustrative routing assumption: ${Math.round(
-        routeShare * 100
-      )}% of non-batch requests use ${routingCandidate.name}.`
+        EASY_REQUEST_ROUTING_SHARE * 100
+      )}% of non-batch requests use ${routingModel.name}; this split is not measured traffic.`
+    );
+
+    reasons.push(
+      `Simple eligible requests are illustratively routed to lower-cost ${routingModel.name}.`
     );
   }
 
-  // ------------------------------------------------
-  // 3. Caching allocation
-  // ------------------------------------------------
+  // 3. Caching applies only to requests remaining after batch/routing.
+  if (remainingRequests > 0) {
+    const baselineInputCost =
+      (remainingRequests *
+        volume.inputTokens *
+        model.inputPricePerMillion) /
+      MILLION;
 
-  let normalRequestCost = 0;
-
-  if (requestsAfterRouting > 0) {
-    const normalVolume: Volume = {
-      requests: requestsAfterRouting,
-      inputTokens: volume.inputTokens,
-      outputTokens: volume.outputTokens,
-    };
-
-    const cachingCost = calculateCachingCost(
+    const cacheEstimate = cachedInputCost(
       model,
-      requestsAfterRouting,
+      remainingRequests,
       volume.inputTokens,
-      volume.outputTokens,
       cacheShare
     );
 
-    if (cachingCost !== null) {
-      normalRequestCost = cachingCost;
+    const outputCost =
+      (remainingRequests *
+        volume.outputTokens *
+        model.outputPricePerMillion) /
+      MILLION;
 
-      const baselineCost = costAtStandardRates(
-        model,
-        normalVolume
-      );
+    const baseline =
+      baselineInputCost + outputCost;
 
-      cachingSavings = Math.max(
-        0,
-        baselineCost - cachingCost
-      );
+    const cachedTotal =
+      cacheEstimate.cost + outputCost;
 
+    total += cachedTotal;
+
+    cachingSavings = cacheEstimate.applied
+      ? Math.max(0, baseline - cachedTotal)
+      : 0;
+
+    if (cacheEstimate.assumption) {
+      assumptions.push(cacheEstimate.assumption);
+    }
+
+    if (cacheEstimate.applied) {
       assumptions.push(
-        "Caching is applied only to non-batch and non-routed requests."
+        "Caching applies only to requests outside the batch and routing allocations."
       );
 
-      assumptions.push(
-        "Cache-write cost assumes one write per request; actual cache lifecycle can change this cost."
-      );
-    } else {
-      normalRequestCost = costAtStandardRates(
-        model,
-        normalVolume
-      );
-
-      if (cacheShare > 0) {
-        assumptions.push(
-          `${model.name} does not have both verified cache-read and cache-write rates; caching savings are zero.`
+      if (cachingSavings > 0) {
+        reasons.push(
+          "Published cache-hit/write pricing reduces repeated-prefix input cost."
         );
       }
+    } else if (cacheShare > 0) {
+      assumptions.push(
+        `${model.name} has no beneficial verified caching rate for this workload; no caching savings are estimated.`
+      );
     }
   }
 
-  const total =
-    batchCost + routingCost + normalRequestCost;
-
-  // Safety check: optimizations must never increase reported savings.
   return {
-    total: Math.min(standardCost, total),
-    batchSavings: Math.max(0, batchSavings),
-    routingSavings: Math.max(0, routingSavings),
-    cachingSavings: Math.max(0, cachingSavings),
+    total,
+    batchSavings,
+    routingSavings,
+    cachingSavings,
     assumptions,
+    reasons,
   };
 }
 
@@ -475,16 +645,16 @@ export function calculateWorkloadCost(
   const breakdown: CostBreakdown[] = [];
   const warnings: string[] = [];
 
-  for (let index = 0; index < workloads.length; index++) {
-    const workload = workloads[index];
-
-    const currentModel = getVerifiedModelById(workload.model);
+  workloads.forEach((workload, index) => {
+    const currentModel = getVerifiedModelById(
+      workload.model
+    );
 
     if (!currentModel) {
       warnings.push(
-        `Workload ${index + 1}: pricing for the selected model is not verified. This workload was excluded.`
+        `Workload ${index + 1}: selected model is unverified, preview-only, or has no positive published input/output price. This workload was excluded.`
       );
-      continue;
+      return;
     }
 
     if (currentModel.provider !== workload.provider) {
@@ -492,6 +662,8 @@ export function calculateWorkloadCost(
         `Workload ${index + 1}: selected model does not match the selected provider.`
       );
     }
+
+    validateWorkloadOptions(workload);
 
     const volume = readVolume(workload);
 
@@ -505,47 +677,41 @@ export function calculateWorkloadCost(
       "Batch eligible share"
     );
 
-    const currentCost = costAtStandardRates(
+    const currentCost = standardCost(
       currentModel,
       volume
     );
 
-    // --------------------------------------------
-    // Model downgrade
-    // --------------------------------------------
-
+    // 1. Model downgrade.
     const replacement = getCheaperModel(
       currentModel,
       workload.quality,
-      workload.taskType
+      workload.taskType,
+      volume
     );
 
-    let selectedModel = currentModel;
-    let modelDowngradeSavings = 0;
+    const selectedModel = replacement ?? currentModel;
+
+    const selectedModelBaseCost = standardCost(
+      selectedModel,
+      volume
+    );
+
+    const modelDowngradeSavings = Math.max(
+      0,
+      currentCost - selectedModelBaseCost
+    );
+
     const reasons: string[] = [];
 
     if (replacement) {
-      const replacementCost = costAtStandardRates(
-        replacement,
-        volume
+      reasons.push(
+        `Lower-cost ${replacement.tier} model selected within the same provider. Task quality must still be validated against your own evaluation dataset.`
       );
-
-      if (replacementCost < currentCost) {
-        selectedModel = replacement;
-        modelDowngradeSavings =
-          currentCost - replacementCost;
-
-        reasons.push(
-          `Lower-cost ${replacement.tier} model selected within the same provider.`
-        );
-      }
     }
 
-    // --------------------------------------------
-    // Other optimizations
-    // --------------------------------------------
-
-    const optimized = calculateOptimizationCosts(
+    // 2. Batch, routing and caching on the selected model.
+    const optimized = calculateOptimizations(
       selectedModel,
       volume,
       cacheShare,
@@ -554,63 +720,61 @@ export function calculateWorkloadCost(
       workload.taskType
     );
 
-    if (optimized.batchSavings > 0) {
-      reasons.push("Published batch pricing reduces eligible request costs.");
-    }
-
-    if (optimized.routingSavings > 0) {
-      reasons.push("Illustrative easy-request routing reduces model costs.");
-    }
-
-    if (optimized.cachingSavings > 0) {
-      reasons.push("Published cache-read and cache-write rates are applied.");
-    }
-
-    // --------------------------------------------
-    // Committed capacity
-    // --------------------------------------------
-
-    // Assignment assumption, not a provider quote.
+    // 3. Apply committed capacity exactly once.
     const committedCapacitySavings =
       optimized.total * COMMITTED_CAPACITY_DISCOUNT;
 
     const optimizedMonthlyCost =
       optimized.total - committedCapacitySavings;
 
-    const totalSavings = Math.max(
-      0,
-      currentCost - optimizedMonthlyCost
-    );
+    const totalSavings =
+      modelDowngradeSavings +
+      optimized.batchSavings +
+      optimized.routingSavings +
+      optimized.cachingSavings +
+      committedCapacitySavings;
+
+    const reconciledSavings =
+      currentCost - optimizedMonthlyCost;
+
+    // This should hold by construction. Fail loudly rather than
+    // silently changing displayed savings components.
+    if (
+      Math.abs(totalSavings - reconciledSavings) >
+      Math.max(0.000001, Math.abs(reconciledSavings) * 1e-10)
+    ) {
+      throw new Error(
+        `Workload ${index + 1}: savings components do not reconcile with the optimized cost.`
+      );
+    }
 
     breakdown.push({
       workloadId: workload.id,
       currentModel: currentModel.name,
       recommendedModel: selectedModel.name,
-
       currentMonthlyCost: currentCost,
       optimizedMonthlyCost,
-
       modelDowngradeSavings,
       batchSavings: optimized.batchSavings,
       routingSavings: optimized.routingSavings,
       cachingSavings: optimized.cachingSavings,
       committedCapacitySavings,
-
-      totalSavings,
-      annualSavings: totalSavings * 12,
-
+      totalSavings: reconciledSavings,
+      annualSavings: reconciledSavings * 12,
       assumptions: [
         ...optimized.assumptions,
-        "Committed capacity uses the assignment's illustrative flat 20% discount assumption.",
+        "Committed capacity is an illustrative flat 20% assignment assumption, not a provider quote or guaranteed discount.",
       ],
-
-      reasons,
+      reasons: [
+        ...reasons,
+        ...optimized.reasons,
+      ],
     });
-  }
+  });
 
   if (breakdown.length === 0) {
     throw new Error(
-      "No workload could be calculated because all selected model prices are unverified."
+      "No workload could be calculated because all selected model prices are unverified or unavailable."
     );
   }
 
@@ -624,10 +788,8 @@ export function calculateWorkloadCost(
     0
   );
 
-  const monthlySavings = Math.max(
-    0,
-    currentMonthlyCost - optimizedMonthlyCost
-  );
+  const monthlySavings =
+    currentMonthlyCost - optimizedMonthlyCost;
 
   const annualSavings = monthlySavings * 12;
 

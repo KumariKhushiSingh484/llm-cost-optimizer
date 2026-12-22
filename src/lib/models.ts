@@ -6,17 +6,12 @@ export type ProviderModel = {
   name: string;
   provider: string;
   tier: ModelTier;
-
-  // USD per 1 million tokens
   inputPricePerMillion: number;
   outputPricePerMillion: number;
-
   cachedInputPricePerMillion: number | null;
   cacheWritePricePerMillion: number | null;
-
   batchInputPricePerMillion: number | null;
   batchOutputPricePerMillion: number | null;
-
   pricingVerified: boolean;
   source: string;
   checkedOn: string;
@@ -24,27 +19,23 @@ export type ProviderModel = {
   availability: "production" | "preview";
 };
 
-export const PRICING_CHECKED_ON = "2026-12-21";
+export const PRICING_CHECKED_ON = "2026-12-22";
 
 const SOURCES = {
   openai: "https://developers.openai.com/api/docs/pricing",
-  anthropic:
-    "https://platform.claude.com/docs/en/about-claude/pricing",
-  gemini:
-    "https://ai.google.dev/gemini-api/docs/pricing",
-  googleCloud:
-    "https://cloud.google.com/model-garden/pricing",
+  anthropic: "https://platform.claude.com/docs/en/about-claude/pricing",
+  gemini: "https://ai.google.dev/gemini-api/docs/pricing",
   mistral: "https://docs.mistral.ai/inference/pricing",
-  deepseek:
-    "https://api-docs.deepseek.com/quick_start/pricing/",
+  deepseek: "https://api-docs.deepseek.com/quick_start/pricing/",
   groq: "https://console.groq.com/docs/models",
 };
 
 export const MODEL_CATALOGUE: ProviderModel[] = [
   // --------------------------------------------------
   // OPENAI
+  // Standard, Short-context pricing.
+  // Cache writes use 30-minute retention.
   // --------------------------------------------------
-
   {
     id: "gpt-6.3-astra",
     name: "GPT-6.3 Astra",
@@ -61,9 +52,8 @@ export const MODEL_CATALOGUE: ProviderModel[] = [
     checkedOn: PRICING_CHECKED_ON,
     availability: "production",
     pricingNote:
-      "Standard short-context pricing. Cache write rate shown for 30-minute retention. Batch rates use the published 50% discount assumption.",
+      "Standard Short-context rates. Long-context rates apply above the published threshold. Cache write uses 30-minute retention.",
   },
-
   {
     id: "gpt-6.2-sol",
     name: "GPT-6.2 Sol",
@@ -79,9 +69,23 @@ export const MODEL_CATALOGUE: ProviderModel[] = [
     source: SOURCES.openai,
     checkedOn: PRICING_CHECKED_ON,
     availability: "production",
-    pricingNote: "30-minute cache-write rate. Short-context standard pricing.",
   },
-
+  {
+    id: "gpt-6.1-terra",
+    name: "GPT-6.1 Terra",
+    provider: "OpenAI",
+    tier: "mid-tier",
+    inputPricePerMillion: 1,
+    outputPricePerMillion: 5,
+    cachedInputPricePerMillion: 0.05,
+    cacheWritePricePerMillion: 1.25,
+    batchInputPricePerMillion: 0.5,
+    batchOutputPricePerMillion: 2.5,
+    pricingVerified: true,
+    source: SOURCES.openai,
+    checkedOn: PRICING_CHECKED_ON,
+    availability: "production",
+  },
   {
     id: "gpt-6-luna",
     name: "GPT-6 Luna",
@@ -97,13 +101,13 @@ export const MODEL_CATALOGUE: ProviderModel[] = [
     source: SOURCES.openai,
     checkedOn: PRICING_CHECKED_ON,
     availability: "production",
-    pricingNote: "30-minute cache-write rate. Short-context standard pricing.",
   },
 
   // --------------------------------------------------
   // ANTHROPIC
+  // Global Standard pricing.
+  // Cache writes use 5-minute retention.
   // --------------------------------------------------
-
   {
     id: "claude-fable-5-2",
     name: "Claude Fable 5.2",
@@ -120,9 +124,26 @@ export const MODEL_CATALOGUE: ProviderModel[] = [
     checkedOn: PRICING_CHECKED_ON,
     availability: "production",
     pricingNote:
-      "Five-minute cache write. One-hour cache write is $16/M. Batch rates are 50% of standard.",
+      "Five-minute cache write. One-hour cache write is $16/M.",
   },
-
+  {
+    id: "claude-opus-5-5",
+    name: "Claude Opus 5.5",
+    provider: "Anthropic",
+    tier: "mid-tier",
+    inputPricePerMillion: 4,
+    outputPricePerMillion: 20,
+    cachedInputPricePerMillion: 0.2,
+    cacheWritePricePerMillion: 5,
+    batchInputPricePerMillion: 2,
+    batchOutputPricePerMillion: 10,
+    pricingVerified: true,
+    source: SOURCES.anthropic,
+    checkedOn: PRICING_CHECKED_ON,
+    availability: "production",
+    pricingNote:
+      "Five-minute cache write. One-hour cache write is $8/M.",
+  },
   {
     id: "claude-sonnet-5-5",
     name: "Claude Sonnet 5.5",
@@ -139,9 +160,8 @@ export const MODEL_CATALOGUE: ProviderModel[] = [
     checkedOn: PRICING_CHECKED_ON,
     availability: "production",
     pricingNote:
-      "Five-minute cache write. One-hour cache write is $4/M. Batch rates are 50% of standard.",
+      "Five-minute cache write. One-hour cache write is $4/M.",
   },
-
   {
     id: "claude-haiku-5-5",
     name: "Claude Haiku 5.5",
@@ -158,13 +178,14 @@ export const MODEL_CATALOGUE: ProviderModel[] = [
     checkedOn: PRICING_CHECKED_ON,
     availability: "production",
     pricingNote:
-      "Base rates are from the published starting price. Verify prompt-length pricing before estimating long-context workloads.",
+      "Base rates apply to prompts up to 100K tokens. Longer prompts have different pricing.",
   },
 
   // --------------------------------------------------
   // GOOGLE GEMINI
+  // Deliberately unverified.
+  // Do not use Vertex AI prices as substitutes.
   // --------------------------------------------------
-
   {
     id: "gemini-3.1-pro-preview",
     name: "Gemini 3.1 Pro Preview",
@@ -181,9 +202,8 @@ export const MODEL_CATALOGUE: ProviderModel[] = [
     checkedOn: PRICING_CHECKED_ON,
     availability: "preview",
     pricingNote:
-      "Excluded from calculations until the exact Gemini Developer API pricing row is verified. Do not substitute Vertex AI pricing.",
+      "Excluded until exact Gemini Developer API model ID and pricing are verified.",
   },
-
   {
     id: "gemini-3.8-flash",
     name: "Gemini 3.8 Flash",
@@ -200,9 +220,8 @@ export const MODEL_CATALOGUE: ProviderModel[] = [
     checkedOn: PRICING_CHECKED_ON,
     availability: "production",
     pricingNote:
-      "Effective-date and Developer API price verification required before calculation.",
+      "Excluded until exact Gemini Developer API pricing is verified.",
   },
-
   {
     id: "gemini-3.1-flash-lite",
     name: "Gemini 3.1 Flash-Lite",
@@ -219,13 +238,14 @@ export const MODEL_CATALOGUE: ProviderModel[] = [
     checkedOn: PRICING_CHECKED_ON,
     availability: "production",
     pricingNote:
-      "Excluded until exact Developer API pricing is verified.",
+      "Excluded until exact Gemini Developer API pricing is verified.",
   },
 
   // --------------------------------------------------
   // MISTRAL
+  // Current published standard pricing.
+  // Only Large 4 has a published cached-input rate here.
   // --------------------------------------------------
-
   {
     id: "mistral-large-4-0",
     name: "Mistral Large 4",
@@ -241,12 +261,9 @@ export const MODEL_CATALOGUE: ProviderModel[] = [
     source: SOURCES.mistral,
     checkedOn: PRICING_CHECKED_ON,
     availability: "production",
-    pricingNote:
-      "Published cached-input rate is $0.07/M. No separate cache-write rate included.",
   },
-
   {
-    id: "mistral-small-2603",
+    id: "mistral-small-4",
     name: "Mistral Small 4",
     provider: "Mistral",
     tier: "mid-tier",
@@ -260,11 +277,9 @@ export const MODEL_CATALOGUE: ProviderModel[] = [
     source: SOURCES.mistral,
     checkedOn: PRICING_CHECKED_ON,
     availability: "production",
-    pricingNote: "No cached-input price is published in the checked table.",
   },
-
   {
-    id: "ministral-3b-2512",
+    id: "ministral-3-3b",
     name: "Ministral 3 3B",
     provider: "Mistral",
     tier: "smallest",
@@ -278,13 +293,13 @@ export const MODEL_CATALOGUE: ProviderModel[] = [
     source: SOURCES.mistral,
     checkedOn: PRICING_CHECKED_ON,
     availability: "production",
-    pricingNote: "Standard input/output pricing.",
   },
 
   // --------------------------------------------------
   // DEEPSEEK
+  // Peak pricing.
+  // Only two currently listed API models are represented.
   // --------------------------------------------------
-
   {
     id: "deepseek-v4-pro",
     name: "DeepSeek V4 Pro",
@@ -301,9 +316,8 @@ export const MODEL_CATALOGUE: ProviderModel[] = [
     checkedOn: PRICING_CHECKED_ON,
     availability: "production",
     pricingNote:
-      "Peak rates: cache miss $1.32/M, cache hit $0.044/M, output $3.96/M. Off-peak rates are half.",
+      "Peak rates. Off-peak rates are half. API model name: deepseek-v4-pro.",
   },
-
   {
     id: "deepseek-flash",
     name: "DeepSeek V4.1 Flash",
@@ -320,13 +334,13 @@ export const MODEL_CATALOGUE: ProviderModel[] = [
     checkedOn: PRICING_CHECKED_ON,
     availability: "production",
     pricingNote:
-      "Use API ID deepseek-flash. Peak cache miss $0.30/M, cache hit $0.006/M, output $1.20/M. Off-peak rates are half.",
+      "Peak rates. Off-peak rates are half. API model name: deepseek-flash.",
   },
 
   // --------------------------------------------------
-  // HOSTED OPEN-WEIGHT — GROQ
+  // HOSTED OPEN-WEIGHT MODELS ON GROQ
+  // Published Groq token pricing.
   // --------------------------------------------------
-
   {
     id: "openai/gpt-oss-120b",
     name: "GPT-OSS 120B (Groq)",
@@ -343,9 +357,7 @@ export const MODEL_CATALOGUE: ProviderModel[] = [
       "https://console.groq.com/docs/model/openai/gpt-oss-120b",
     checkedOn: PRICING_CHECKED_ON,
     availability: "production",
-    pricingNote: "Groq published cached-input rate is $0.17/M.",
   },
-
   {
     id: "qwen/qwen3.8-27b",
     name: "Qwen 3.8 27B (Groq)",
@@ -363,9 +375,8 @@ export const MODEL_CATALOGUE: ProviderModel[] = [
     checkedOn: PRICING_CHECKED_ON,
     availability: "preview",
     pricingNote:
-      "Preview model. Price verified, but availability is subject to change.",
+      "Preview model. Excluded from production recommendations.",
   },
-
   {
     id: "openai/gpt-oss-20b",
     name: "GPT-OSS 20B (Groq)",
@@ -382,11 +393,9 @@ export const MODEL_CATALOGUE: ProviderModel[] = [
       "https://console.groq.com/docs/model/openai/gpt-oss-20b",
     checkedOn: PRICING_CHECKED_ON,
     availability: "production",
-    pricingNote: "Groq published cached-input rate is $0.09/M.",
   },
 ];
 
-// Provider list used by the workload form.
 export const PROVIDERS = [
   "OpenAI",
   "Anthropic",
@@ -412,7 +421,10 @@ export function getVerifiedModelsByProvider(provider: string) {
   return MODEL_CATALOGUE.filter(
     (model) =>
       model.provider === provider &&
-      model.pricingVerified
+      model.pricingVerified &&
+      model.availability === "production" &&
+      model.inputPricePerMillion > 0 &&
+      model.outputPricePerMillion > 0
   );
 }
 
@@ -420,7 +432,10 @@ export function getVerifiedModelById(modelId: string) {
   return MODEL_CATALOGUE.find(
     (model) =>
       model.id === modelId &&
-      model.pricingVerified
+      model.pricingVerified &&
+      model.availability === "production" &&
+      model.inputPricePerMillion > 0 &&
+      model.outputPricePerMillion > 0
   );
 }
 
@@ -434,6 +449,7 @@ export function getCalculableModels() {
   return MODEL_CATALOGUE.filter(
     (model) =>
       model.pricingVerified &&
+      model.availability === "production" &&
       model.inputPricePerMillion > 0 &&
       model.outputPricePerMillion > 0
   );
