@@ -1,11 +1,9 @@
 
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
-import {
-  PROVIDERS,
-  getModelsByProvider,
-} from "@/lib/models";
+import { useMemo, useState, useSyncExternalStore, type FormEvent } from "react";
+import Link from "next/link";
+import { PROVIDERS, getModelsByProvider } from "@/lib/models";
 
 type Workload = {
   id: string;
@@ -52,6 +50,58 @@ function createWorkload(): Workload {
   };
 }
 
+const DEFAULT_SNAPSHOT = JSON.stringify([
+  {
+    id: "initial-workload",
+    provider: PROVIDERS[0],
+    model: "",
+    requests: "",
+    inputTokens: "",
+    outputTokens: "",
+    taskType: "Chat",
+    quality: "Good enough is fine",
+    cacheShare: "0",
+    batchShare: "0",
+  },
+]);
+
+const listeners = new Set<() => void>();
+
+function subscribe(callback: () => void) {
+  listeners.add(callback);
+
+  function handleStorage(event: StorageEvent) {
+    if (event.key === STORAGE_KEY || event.key === null) {
+      callback();
+    }
+  }
+
+  window.addEventListener("storage", handleStorage);
+
+  return () => {
+    listeners.delete(callback);
+    window.removeEventListener("storage", handleStorage);
+  };
+}
+
+function getSnapshot(): string {
+  try {
+    return localStorage.getItem(STORAGE_KEY) ?? DEFAULT_SNAPSHOT;
+  } catch {
+    return DEFAULT_SNAPSHOT;
+  }
+}
+
+function getServerSnapshot() {
+  return DEFAULT_SNAPSHOT;
+}
+
+function saveSnapshot(workloads: Workload[]) {
+  const value = JSON.stringify(workloads);
+  localStorage.setItem(STORAGE_KEY, value);
+  listeners.forEach((listener) => listener());
+}
+
 function isValidWorkload(value: unknown): value is Workload {
   if (!value || typeof value !== "object") return false;
 
@@ -71,6 +121,24 @@ function isValidWorkload(value: unknown): value is Workload {
   );
 }
 
+function parseWorkloads(snapshot: string): Workload[] {
+  try {
+    const parsed: unknown = JSON.parse(snapshot);
+
+    if (
+      Array.isArray(parsed) &&
+      parsed.length > 0 &&
+      parsed.every(isValidWorkload)
+    ) {
+      return parsed;
+    }
+  } catch {
+    // Invalid saved data falls back to the default workload.
+  }
+
+  return JSON.parse(DEFAULT_SNAPSHOT) as Workload[];
+}
+
 function validateWorkloads(workloads: Workload[]): string | null {
   if (workloads.length === 0) {
     return "Add at least one workload before continuing.";
@@ -85,9 +153,7 @@ function validateWorkloads(workloads: Workload[]): string | null {
     }
 
     const models = getModelsByProvider(item.provider);
-    const selectedModel = models.find(
-      (model) => model.id === item.model
-    );
+    const selectedModel = models.find((model) => model.id === item.model);
 
     if (!selectedModel) {
       return `${label}: Please select a valid model for ${item.provider}.`;
@@ -137,77 +203,56 @@ function validateWorkloads(workloads: Workload[]): string | null {
 }
 
 export default function WorkloadPage() {
-  const [workloads, setWorkloads] = useState<Workload[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const snapshot = useSyncExternalStore(
+    subscribe,
+    getSnapshot,
+    getServerSnapshot
+  );
+
+  const workloads = useMemo(() => parseWorkloads(snapshot), [snapshot]);
+
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
-
-  // Restore saved form data once when the page loads.
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-
-      if (saved) {
-        const parsed: unknown = JSON.parse(saved);
-
-        if (
-          Array.isArray(parsed) &&
-          parsed.length > 0 &&
-          parsed.every(isValidWorkload)
-        ) {
-          setWorkloads(parsed);
-        } else {
-          setWorkloads([createWorkload()]);
-        }
-      } else {
-        setWorkloads([createWorkload()]);
-      }
-    } catch {
-      setWorkloads([createWorkload()]);
-    } finally {
-      setLoaded(true);
-    }
-  }, []);
-
-  // Persist changes after the initial restore.
-  useEffect(() => {
-    if (!loaded) return;
-
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(workloads));
-    } catch {
-      setError("Your browser could not save the form data. Please check browser storage.");
-    }
-  }, [workloads, loaded]);
 
   function updateWorkload<K extends keyof Workload>(
     id: string,
     field: K,
     value: Workload[K]
   ) {
-    setWorkloads((current) =>
-      current.map((item) =>
-        item.id === id ? { ...item, [field]: value } : item
-      )
+    const updated = workloads.map((item) =>
+      item.id === id ? { ...item, [field]: value } : item
     );
 
-    setError("");
-    setSuccess(false);
+    try {
+      saveSnapshot(updated);
+      setError("");
+      setSuccess(false);
+    } catch {
+      setError("Your browser could not save the form data. Please check browser storage.");
+      setSuccess(false);
+    }
   }
 
   function addWorkload() {
-    setWorkloads((current) => [...current, createWorkload()]);
-    setError("");
-    setSuccess(false);
+    try {
+      saveSnapshot([...workloads, createWorkload()]);
+      setError("");
+      setSuccess(false);
+    } catch {
+      setError("Unable to save the new workload. Please check browser storage.");
+      setSuccess(false);
+    }
   }
 
   function removeWorkload(id: string) {
-    setWorkloads((current) =>
-      current.filter((item) => item.id !== id)
-    );
-
-    setError("");
-    setSuccess(false);
+    try {
+      saveSnapshot(workloads.filter((item) => item.id !== id));
+      setError("");
+      setSuccess(false);
+    } catch {
+      setError("Unable to update saved workloads. Please check browser storage.");
+      setSuccess(false);
+    }
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -222,7 +267,7 @@ export default function WorkloadPage() {
     }
 
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(workloads));
+      saveSnapshot(workloads);
       setError("");
       setSuccess(true);
     } catch {
@@ -238,9 +283,14 @@ export default function WorkloadPage() {
 
     if (!confirmed) return;
 
-    setWorkloads([createWorkload()]);
-    setError("");
-    setSuccess(false);
+    try {
+      saveSnapshot([createWorkload()]);
+      setError("");
+      setSuccess(false);
+    } catch {
+      setError("Unable to clear and save the workload. Please check browser storage.");
+      setSuccess(false);
+    }
   }
 
   const inputClass =
@@ -248,25 +298,16 @@ export default function WorkloadPage() {
 
   const labelClass = "block text-sm font-medium text-gray-300";
 
-  if (!loaded) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-[#080D19] text-white">
-        Loading your saved workloads...
-      </main>
-    );
-  }
-
   return (
     <main className="min-h-screen bg-[#080D19] px-4 py-10 text-white sm:px-6 lg:px-8">
       <div className="mx-auto max-w-5xl">
-
         <header>
-          <a
+          <Link
             href="/"
             className="inline-flex items-center gap-2 text-sm text-cyan-400 hover:text-cyan-300"
           >
             ← Back to home
-          </a>
+          </Link>
 
           <p className="mt-8 text-sm font-semibold uppercase tracking-[0.2em] text-cyan-400">
             Meterline · LLM Cost Optimizer
@@ -284,7 +325,6 @@ export default function WorkloadPage() {
         </header>
 
         <form onSubmit={handleSubmit} noValidate className="mt-10 space-y-6">
-
           {workloads.map((item, index) => {
             const availableModels = getModelsByProvider(item.provider);
             const selectedModel = availableModels.find(
@@ -322,7 +362,6 @@ export default function WorkloadPage() {
                 </div>
 
                 <div className="mt-8 grid gap-6 md:grid-cols-2">
-
                   <label className={labelClass}>
                     Current provider *
                     <select
@@ -353,7 +392,6 @@ export default function WorkloadPage() {
                       }
                     >
                       <option value="">Select a model</option>
-
                       {availableModels.map((model) => (
                         <option key={model.id} value={model.id}>
                           {model.name} — {model.tier}
@@ -497,7 +535,6 @@ export default function WorkloadPage() {
                       for batch processing.
                     </span>
                   </label>
-
                 </div>
               </section>
             );
