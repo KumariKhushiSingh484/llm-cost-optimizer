@@ -1,4 +1,3 @@
-
 import { describe, it, expect } from "vitest";
 import {
   MODEL_CATALOGUE,
@@ -26,6 +25,29 @@ function getModel(
   if (!model) {
     throw new Error(
       `No verified production ${tier} model found for ${provider}.`
+    );
+  }
+
+  return model;
+}
+
+function getLongContextModel(): ProviderModel {
+  const model = MODEL_CATALOGUE.find(
+    (candidate) =>
+      candidate.pricingVerified &&
+      candidate.availability === "production" &&
+      candidate.longContextThreshold === 272000 &&
+      candidate.longInputPricePerMillion !== undefined &&
+      candidate.longOutputPricePerMillion !== undefined &&
+      candidate.longBatchInputPricePerMillion !== undefined &&
+      candidate.longBatchOutputPricePerMillion !== undefined &&
+      candidate.longCachedInputPricePerMillion !== undefined &&
+      candidate.longCacheWritePricePerMillion !== undefined
+  );
+
+  if (!model) {
+    throw new Error(
+      "No verified production model with complete 272,000-token long-context pricing was found."
     );
   }
 
@@ -60,6 +82,26 @@ function calculateStandardCost(
   return (
     (requests * inputTokens * model.inputPricePerMillion +
       requests * outputTokens * model.outputPricePerMillion) /
+    1_000_000
+  );
+}
+
+function calculateLongContextCost(
+  model: ProviderModel,
+  requests: number,
+  inputTokens: number,
+  outputTokens: number
+): number {
+  if (
+    model.longInputPricePerMillion === undefined ||
+    model.longOutputPricePerMillion === undefined
+  ) {
+    throw new Error("Long-context prices are missing.");
+  }
+
+  return (
+    (requests * inputTokens * model.longInputPricePerMillion +
+      requests * outputTokens * model.longOutputPricePerMillion) /
     1_000_000
   );
 }
@@ -468,5 +510,203 @@ describe("Cost Engine", () => {
 
       expectSavingsToReconcile(result.breakdown[0]);
     }
+  });
+
+  // -------------------------------------------------------
+  // Long-context pricing tests
+  // -------------------------------------------------------
+
+  it("uses standard pricing at exactly the 272,000-token threshold", () => {
+    const model = getLongContextModel();
+
+    const result = calculateWorkloadCost([
+      getWorkload(model, {
+        requests: "10000",
+        inputTokens: "272000",
+        outputTokens: "500",
+        quality: "Must stay frontier",
+      }),
+    ]);
+
+    const expectedStandardCost = calculateStandardCost(
+      model,
+      10000,
+      272000,
+      500
+    );
+
+    expect(result.currentMonthlyCost).toBeCloseTo(
+      expectedStandardCost,
+      6
+    );
+
+    expect(
+      result.breakdown[0].assumptions.some((assumption) =>
+        assumption.includes("Long-context pricing is estimated")
+      )
+    ).toBe(false);
+  });
+
+  it("uses long-context input and output pricing above 272,000 tokens", () => {
+    const model = getLongContextModel();
+
+    const result = calculateWorkloadCost([
+      getWorkload(model, {
+        requests: "10000",
+        inputTokens: "272001",
+        outputTokens: "500",
+        quality: "Must stay frontier",
+      }),
+    ]);
+
+    const expectedLongContextCost = calculateLongContextCost(
+      model,
+      10000,
+      272001,
+      500
+    );
+
+    expect(result.currentMonthlyCost).toBeCloseTo(
+      expectedLongContextCost,
+      6
+    );
+
+    expect(
+      result.breakdown[0].assumptions.some((assumption) =>
+        assumption.includes("Long-context pricing is estimated")
+      )
+    ).toBe(true);
+  });
+
+  it("uses long-context Batch API rates above the threshold", () => {
+    const model = getLongContextModel();
+
+    const requests = 10000;
+    const inputTokens = 272001;
+    const outputTokens = 500;
+
+    const result = calculateWorkloadCost([
+      getWorkload(model, {
+        requests: String(requests),
+        inputTokens: String(inputTokens),
+        outputTokens: String(outputTokens),
+        batchShare: "100",
+        quality: "Must stay frontier",
+      }),
+    ]);
+
+    const expectedBatchCost =
+      (requests *
+        inputTokens *
+        model.longBatchInputPricePerMillion! +
+        requests *
+        outputTokens *
+        model.longBatchOutputPricePerMillion!) /
+      1_000_000;
+
+    const expectedStandardCost = calculateLongContextCost(
+      model,
+      requests,
+      inputTokens,
+      outputTokens
+    );
+
+    expect(result.breakdown[0].batchSavings).toBeCloseTo(
+      expectedStandardCost - expectedBatchCost,
+      6
+    );
+
+    expectSavingsToReconcile(result.breakdown[0]);
+  });
+
+  it("uses long-context cache read and write rates above the threshold", () => {
+    const model = getLongContextModel();
+
+    const requests = 10000;
+    const inputTokens = 272001;
+    const outputTokens = 500;
+    const cacheShare = 0.5;
+
+    const result = calculateWorkloadCost([
+      getWorkload(model, {
+        requests: String(requests),
+        inputTokens: String(inputTokens),
+        outputTokens: String(outputTokens),
+        cacheShare: "50",
+        quality: "Must stay frontier",
+      }),
+    ]);
+
+    const repeatedPerRequest =
+      inputTokens * cacheShare;
+
+    const repeatedTotal =
+      requests * repeatedPerRequest;
+
+    const nonRepeatedTotal =
+      requests * inputTokens - repeatedTotal;
+
+    const expectedNormalInputCost =
+      (nonRepeatedTotal * model.longInputPricePerMillion!) /
+      1_000_000;
+
+    const expectedCacheWriteCost =
+      (repeatedPerRequest * model.longCacheWritePricePerMillion!) /
+      1_000_000;
+
+    const expectedCacheReadCost =
+      ((repeatedTotal - repeatedPerRequest) *
+        model.longCachedInputPricePerMillion!) /
+      1_000_000;
+
+    const expectedCachedInputCost =
+      expectedNormalInputCost +
+      expectedCacheWriteCost +
+      expectedCacheReadCost;
+
+    const expectedOriginalInputCost =
+      (requests *
+        inputTokens *
+        model.longInputPricePerMillion!) /
+      1_000_000;
+
+    const expectedCachingSavings =
+      expectedOriginalInputCost - expectedCachedInputCost;
+
+    expect(result.breakdown[0].cachingSavings).toBeCloseTo(
+      expectedCachingSavings,
+      6
+    );
+
+    expect(result.breakdown[0].cachingSavings).toBeGreaterThan(0);
+
+    expectSavingsToReconcile(result.breakdown[0]);
+  });
+
+  it("does not double-count savings when long-context batch and cache are both eligible", () => {
+    const model = getLongContextModel();
+
+    const result = calculateWorkloadCost([
+      getWorkload(model, {
+        requests: "10000",
+        inputTokens: "272001",
+        outputTokens: "500",
+        batchShare: "50",
+        cacheShare: "50",
+        quality: "Must stay frontier",
+      }),
+    ]);
+
+    const item = result.breakdown[0];
+
+    expect(item.batchSavings).toBeGreaterThan(0);
+    expect(item.cachingSavings).toBeGreaterThan(0);
+
+    expectSavingsToReconcile(item);
+
+    expect(item.totalSavings).toBeCloseTo(
+      item.currentMonthlyCost - item.optimizedMonthlyCost,
+      6
+    );
   });
 });

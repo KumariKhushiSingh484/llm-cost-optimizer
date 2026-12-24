@@ -1,4 +1,3 @@
-
 import {
   MODEL_CATALOGUE,
   getVerifiedModelById,
@@ -177,20 +176,87 @@ function validateWorkloadOptions(workload: WorkloadInput): void {
   }
 }
 
+type PricingRates = {
+  input: number;
+  output: number;
+  cachedInput: number | null;
+  cacheWrite: number | null;
+  batchInput: number | null;
+  batchOutput: number | null;
+};
+
+/**
+ * Selects provider rates using the workload's average input-token count.
+ * The form does not capture the distribution of request lengths, so this
+ * is an estimate when a workload contains a mix of short and long requests.
+ */
+function getPricingRates(
+  model: ProviderModel,
+  inputTokens: number
+): PricingRates {
+  const useLongContext =
+    model.longContextThreshold !== undefined &&
+    inputTokens > model.longContextThreshold &&
+    model.longInputPricePerMillion !== undefined &&
+    model.longOutputPricePerMillion !== undefined;
+
+  if (!useLongContext) {
+    return {
+      input: model.inputPricePerMillion,
+      output: model.outputPricePerMillion,
+      cachedInput: model.cachedInputPricePerMillion,
+      cacheWrite: model.cacheWritePricePerMillion,
+      batchInput: model.batchInputPricePerMillion,
+      batchOutput: model.batchOutputPricePerMillion,
+    };
+  }
+
+  return {
+    input: model.longInputPricePerMillion!,
+    output: model.longOutputPricePerMillion!,
+    cachedInput:
+      model.longCachedInputPricePerMillion !== undefined
+        ? model.longCachedInputPricePerMillion
+        : model.cachedInputPricePerMillion,
+    cacheWrite:
+      model.longCacheWritePricePerMillion !== undefined
+        ? model.longCacheWritePricePerMillion
+        : model.cacheWritePricePerMillion,
+    batchInput:
+      model.longBatchInputPricePerMillion !== undefined
+        ? model.longBatchInputPricePerMillion
+        : model.batchInputPricePerMillion,
+    batchOutput:
+      model.longBatchOutputPricePerMillion !== undefined
+        ? model.longBatchOutputPricePerMillion
+        : model.batchOutputPricePerMillion,
+  };
+}
+
+function usesLongContextPricing(
+  model: ProviderModel,
+  inputTokens: number
+): boolean {
+  return (
+    model.longContextThreshold !== undefined &&
+    inputTokens > model.longContextThreshold &&
+    model.longInputPricePerMillion !== undefined &&
+    model.longOutputPricePerMillion !== undefined
+  );
+}
+
 function standardCost(
   model: ProviderModel,
   volume: Volume
 ): number {
+  const rates = getPricingRates(model, volume.inputTokens);
+
   const inputCost =
-    (volume.requests *
-      volume.inputTokens *
-      model.inputPricePerMillion) /
+    (volume.requests * volume.inputTokens * rates.input) /
     MILLION;
 
   const outputCost =
-    (volume.requests *
-      volume.outputTokens *
-      model.outputPricePerMillion) /
+    (volume.requests * volume.outputTokens * rates.output) /
     MILLION;
 
   const total = inputCost + outputCost;
@@ -206,23 +272,18 @@ function batchCost(
   model: ProviderModel,
   volume: Volume
 ): number | null {
-  if (
-    model.batchInputPricePerMillion === null ||
-    model.batchOutputPricePerMillion === null
-  ) {
+  const rates = getPricingRates(model, volume.inputTokens);
+
+  if (rates.batchInput === null || rates.batchOutput === null) {
     return null;
   }
 
   const inputCost =
-    (volume.requests *
-      volume.inputTokens *
-      model.batchInputPricePerMillion) /
+    (volume.requests * volume.inputTokens * rates.batchInput) /
     MILLION;
 
   const outputCost =
-    (volume.requests *
-      volume.outputTokens *
-      model.batchOutputPricePerMillion) /
+    (volume.requests * volume.outputTokens * rates.batchOutput) /
     MILLION;
 
   return inputCost + outputCost;
@@ -344,14 +405,12 @@ function cachedInputCost(
   applied: boolean;
   assumption?: string;
 } {
-  const standardInputCost =
-    (requests * inputTokens * model.inputPricePerMillion) /
-    MILLION;
+  const rates = getPricingRates(model, inputTokens);
 
-  if (
-    cacheShare <= 0 ||
-    model.cachedInputPricePerMillion === null
-  ) {
+  const standardInputCost =
+    (requests * inputTokens * rates.input) / MILLION;
+
+  if (cacheShare <= 0 || rates.cachedInput === null) {
     return {
       cost: standardInputCost,
       applied: false,
@@ -368,14 +427,12 @@ function cachedInputCost(
     requests * inputTokens - repeatedTotal;
 
   const normalCost =
-    (nonRepeatedTotal *
-      model.inputPricePerMillion) /
-    MILLION;
+    (nonRepeatedTotal * rates.input) / MILLION;
 
   let repeatedCost: number;
   let assumption: string;
 
-  if (model.cacheWritePricePerMillion !== null) {
+  if (rates.cacheWrite !== null) {
     const firstWrite = Math.min(
       repeatedTotal,
       repeatedPerRequest
@@ -387,14 +444,10 @@ function cachedInputCost(
     );
 
     const writeCost =
-      (firstWrite *
-        model.cacheWritePricePerMillion) /
-      MILLION;
+      (firstWrite * rates.cacheWrite) / MILLION;
 
     const readCost =
-      (cacheReads *
-        model.cachedInputPricePerMillion) /
-      MILLION;
+      (cacheReads * rates.cachedInput) / MILLION;
 
     repeatedCost = writeCost + readCost;
 
@@ -412,13 +465,10 @@ function cachedInputCost(
     );
 
     const missCost =
-      (firstMiss * model.inputPricePerMillion) /
-      MILLION;
+      (firstMiss * rates.input) / MILLION;
 
     const hitCost =
-      (cacheHits *
-        model.cachedInputPricePerMillion) /
-      MILLION;
+      (cacheHits * rates.cachedInput) / MILLION;
 
     repeatedCost = missCost + hitCost;
 
@@ -465,9 +515,11 @@ function calculateOptimizations(
   const requestedBatchRequests =
     volume.requests * batchShare;
 
+  const selectedRates = getPricingRates(model, volume.inputTokens);
+
   const hasBatchRates =
-    model.batchInputPricePerMillion !== null &&
-    model.batchOutputPricePerMillion !== null;
+    selectedRates.batchInput !== null &&
+    selectedRates.batchOutput !== null;
 
   const batchRequests = hasBatchRates
     ? requestedBatchRequests
@@ -574,7 +626,7 @@ function calculateOptimizations(
     const baselineInputCost =
       (remainingRequests *
         volume.inputTokens *
-        model.inputPricePerMillion) /
+        selectedRates.input) /
       MILLION;
 
     const cacheEstimate = cachedInputCost(
@@ -587,7 +639,7 @@ function calculateOptimizations(
     const outputCost =
       (remainingRequests *
         volume.outputTokens *
-        model.outputPricePerMillion) /
+        selectedRates.output) /
       MILLION;
 
     const baseline =
@@ -719,6 +771,12 @@ export function calculateWorkloadCost(
       workload.quality,
       workload.taskType
     );
+
+    if (usesLongContextPricing(selectedModel, volume.inputTokens)) {
+      optimized.assumptions.push(
+        `Long-context pricing is estimated because average input tokens (${volume.inputTokens.toLocaleString()}) exceed the ${selectedModel.longContextThreshold!.toLocaleString()}-token threshold. The form does not capture the distribution of request lengths, so actual mixed-length billing may differ.`
+      );
+    }
 
     // 3. Apply committed capacity exactly once.
     const committedCapacitySavings =
