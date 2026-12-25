@@ -1,9 +1,23 @@
 
 "use client";
 
-import { useMemo, useState, useSyncExternalStore, type FormEvent } from "react";
+import {
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 import Link from "next/link";
-import { PROVIDERS, getModelsByProvider } from "@/lib/models";
+
+import {
+  PROVIDERS,
+  getModelsByProvider,
+} from "@/lib/models";
+
+import {
+  intakeResponseSchema,
+  type IntakeWorkload,
+} from "@/lib/intake-schema";
 
 type Workload = {
   id: string;
@@ -16,6 +30,7 @@ type Workload = {
   quality: string;
   cacheShare: string;
   batchShare: string;
+  inferredFields?: IntakeWorkload["inferredFields"];
 };
 
 const STORAGE_KEY = "meterline-workloads";
@@ -34,6 +49,18 @@ const QUALITY_OPTIONS = [
   "Good enough is fine",
   "Cheapest that works",
 ];
+
+const INFERRED_LABELS: Record<string, string> = {
+  provider: "Provider",
+  model: "Model",
+  requests: "Monthly requests",
+  inputTokens: "Input tokens",
+  outputTokens: "Output tokens",
+  taskType: "Task type",
+  quality: "Quality requirement",
+  cacheShare: "Repeated prefix share",
+  batchShare: "Batch eligible share",
+};
 
 function createWorkload(): Workload {
   return {
@@ -153,7 +180,9 @@ function validateWorkloads(workloads: Workload[]): string | null {
     }
 
     const models = getModelsByProvider(item.provider);
-    const selectedModel = models.find((model) => model.id === item.model);
+    const selectedModel = models.find(
+      (model) => model.id === item.model
+    );
 
     if (!selectedModel) {
       return `${label}: Please select a valid model for ${item.provider}.`;
@@ -202,6 +231,22 @@ function validateWorkloads(workloads: Workload[]): string | null {
   return null;
 }
 
+function toFormWorkload(item: IntakeWorkload): Workload {
+  return {
+    id: crypto.randomUUID(),
+    provider: item.provider,
+    model: item.model,
+    requests: String(item.requests),
+    inputTokens: String(item.inputTokens),
+    outputTokens: String(item.outputTokens),
+    taskType: item.taskType,
+    quality: item.quality,
+    cacheShare: String(item.cacheShare),
+    batchShare: String(item.batchShare),
+    inferredFields: item.inferredFields,
+  };
+}
+
 export default function WorkloadPage() {
   const snapshot = useSyncExternalStore(
     subscribe,
@@ -209,10 +254,18 @@ export default function WorkloadPage() {
     getServerSnapshot
   );
 
-  const workloads = useMemo(() => parseWorkloads(snapshot), [snapshot]);
+  const workloads = useMemo(
+    () => parseWorkloads(snapshot),
+    [snapshot]
+  );
 
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
+
+  const [description, setDescription] = useState("");
+  const [isExtracting, setIsExtracting] = useState(false);
+  const [intakeMessage, setIntakeMessage] = useState("");
+  const [reviewWorkloads, setReviewWorkloads] = useState<IntakeWorkload[]>([]);
 
   function updateWorkload<K extends keyof Workload>(
     id: string,
@@ -228,7 +281,9 @@ export default function WorkloadPage() {
       setError("");
       setSuccess(false);
     } catch {
-      setError("Your browser could not save the form data. Please check browser storage.");
+      setError(
+        "Your browser could not save the form data. Please check browser storage."
+      );
       setSuccess(false);
     }
   }
@@ -293,6 +348,122 @@ export default function WorkloadPage() {
     }
   }
 
+  async function handleExtract() {
+    setIntakeMessage("");
+    setReviewWorkloads([]);
+
+    if (description.trim().length < 10) {
+      setIntakeMessage(
+        "Please describe your workload in at least 10 characters."
+      );
+      return;
+    }
+
+    if (description.length > 4000) {
+      setIntakeMessage(
+        "Your description is too long. Please keep it within 4,000 characters."
+      );
+      return;
+    }
+
+    setIsExtracting(true);
+
+    try {
+      const response = await fetch("/api/intake", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          text: description.trim(),
+        }),
+      });
+
+      const result: unknown = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        const message =
+          result &&
+          typeof result === "object" &&
+          "message" in result &&
+          typeof result.message === "string"
+            ? result.message
+            : "AI intake is unavailable. Please use the manual workload form.";
+
+        setIntakeMessage(
+          `${message} Your existing manual workload form is still available below.`
+        );
+        return;
+      }
+
+      const parsed = intakeResponseSchema.safeParse(result);
+
+      if (!parsed.success) {
+        setIntakeMessage(
+          "The AI response could not be validated. Please use the manual workload form."
+        );
+        return;
+      }
+
+      setReviewWorkloads(parsed.data.workloads);
+
+      setIntakeMessage(
+        "Workload details extracted. Review and edit every field before applying them."
+      );
+    } catch {
+      setIntakeMessage(
+        "Unable to connect to AI intake. Please check your connection and use the manual workload form."
+      );
+    } finally {
+      setIsExtracting(false);
+    }
+  }
+
+  function updateReviewWorkload<K extends keyof IntakeWorkload>(
+    index: number,
+    field: K,
+    value: IntakeWorkload[K]
+  ) {
+    setReviewWorkloads((current) =>
+      current.map((item, itemIndex) =>
+        itemIndex === index
+          ? { ...item, [field]: value }
+          : item
+      )
+    );
+  }
+
+  function applyReviewedWorkloads() {
+    if (reviewWorkloads.length === 0) {
+      setIntakeMessage("There are no extracted workloads to apply.");
+      return;
+    }
+
+    const converted = reviewWorkloads.map(toFormWorkload);
+    const validationError = validateWorkloads(converted);
+
+    if (validationError) {
+      setIntakeMessage(
+        `Please correct the reviewed information: ${validationError}`
+      );
+      return;
+    }
+
+    try {
+      saveSnapshot(converted);
+      setReviewWorkloads([]);
+      setIntakeMessage(
+        "Reviewed workloads have been added to the manual form. You can continue editing them below."
+      );
+      setError("");
+      setSuccess(false);
+    } catch {
+      setIntakeMessage(
+        "Unable to save the reviewed workloads. Please check browser storage."
+      );
+    }
+  }
+
   const inputClass =
     "mt-2 block w-full rounded-xl border border-white/10 bg-[#0B1220] px-4 py-3 text-sm text-white outline-none transition placeholder:text-gray-500 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20";
 
@@ -324,7 +495,339 @@ export default function WorkloadPage() {
           </p>
         </header>
 
-        <form onSubmit={handleSubmit} noValidate className="mt-10 space-y-6">
+        <section
+          aria-labelledby="plain-english-heading"
+          className="mt-10 rounded-2xl border border-cyan-400/20 bg-[#111A2B] p-5 shadow-xl sm:p-8"
+        >
+          <p className="text-xs font-semibold uppercase tracking-widest text-cyan-400">
+            AI-assisted workload setup
+          </p>
+
+          <h2
+            id="plain-english-heading"
+            className="mt-2 text-xl font-bold"
+          >
+            Describe your workload in plain English
+          </h2>
+
+          <p className="mt-2 text-sm leading-6 text-gray-400">
+            Explain how your team uses LLMs. The intake assistant can
+            extract workload details for you to review before using them.
+          </p>
+
+          <label
+            htmlFor="workload-description"
+            className="mt-6 block text-sm font-medium text-gray-300"
+          >
+            Your workload description
+          </label>
+
+          <textarea
+            id="workload-description"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            maxLength={4000}
+            rows={5}
+            placeholder="Example: We run a customer support chatbot using an OpenAI model. We process around 40,000 requests per month, with about 2,000 input tokens and 500 output tokens per request."
+            className={inputClass}
+            aria-describedby="description-help"
+          />
+
+          <div
+            id="description-help"
+            className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-gray-500"
+          >
+            <span>Do not include API keys, passwords, or private customer data.</span>
+            <span>{description.length}/4000</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleExtract}
+            disabled={isExtracting}
+            className="mt-5 rounded-xl bg-cyan-400 px-6 py-3 font-bold text-[#080D19] transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {isExtracting ? "Processing description..." : "Extract workload details"}
+          </button>
+
+          {intakeMessage && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mt-5 rounded-xl border border-cyan-400/20 bg-cyan-400/5 p-4 text-sm leading-6 text-cyan-100"
+            >
+              {intakeMessage}
+            </div>
+          )}
+
+          {reviewWorkloads.length > 0 && (
+            <div className="mt-8 space-y-6">
+              <div>
+                <h3 className="text-lg font-bold">
+                  Review extracted workloads
+                </h3>
+                <p className="mt-2 text-sm leading-6 text-gray-400">
+                  Check every value before applying it. Fields marked
+                  “AI inferred” were estimated from your description.
+                  Correct them if necessary.
+                </p>
+              </div>
+
+              {reviewWorkloads.map((item, index) => (
+                <section
+                  key={index}
+                  className="rounded-xl border border-white/10 bg-[#0B1220] p-4 sm:p-6"
+                >
+                  <h4 className="mb-5 font-semibold">
+                    Extracted workload {index + 1}
+                  </h4>
+
+                  <div className="grid gap-5 md:grid-cols-2">
+                    <label className={labelClass}>
+                      Current provider
+                      {item.inferredFields.includes("provider") && (
+                        <span className="ml-2 text-xs text-amber-300">
+                          AI inferred
+                        </span>
+                      )}
+                      <select
+                        className={inputClass}
+                        value={item.provider}
+                        onChange={(event) => {
+                          const provider = event.target.value as IntakeWorkload["provider"];
+                          const models = getModelsByProvider(provider);
+
+                          setReviewWorkloads((current) =>
+                            current.map((workload, itemIndex) =>
+                              itemIndex === index
+                                ? {
+                                    ...workload,
+                                    provider,
+                                    model: "",
+                                    inferredFields: workload.inferredFields.filter(
+                                      (field) => field !== "provider" && field !== "model"
+                                    ),
+                                  }
+                                : workload
+                            )
+                          );
+
+                          void models;
+                        }}
+                      >
+                        {PROVIDERS.map((provider) => (
+                          <option key={provider} value={provider}>
+                            {provider}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className={labelClass}>
+                      Current model
+                      {item.inferredFields.includes("model") && (
+                        <span className="ml-2 text-xs text-amber-300">
+                          AI inferred
+                        </span>
+                      )}
+                      <select
+                        className={inputClass}
+                        value={item.model}
+                        onChange={(event) =>
+                          updateReviewWorkload(index, "model", event.target.value)
+                        }
+                      >
+                        <option value="">Select a model</option>
+                        {getModelsByProvider(item.provider).map((model) => (
+                          <option key={model.id} value={model.id}>
+                            {model.name} — {model.tier}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className={labelClass}>
+                      Monthly requests
+                      {item.inferredFields.includes("requests") && (
+                        <span className="ml-2 text-xs text-amber-300">
+                          AI inferred
+                        </span>
+                      )}
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        className={inputClass}
+                        value={item.requests}
+                        onChange={(event) =>
+                          updateReviewWorkload(index, "requests", Number(event.target.value))
+                        }
+                      />
+                    </label>
+
+                    <label className={labelClass}>
+                      Average input tokens
+                      {item.inferredFields.includes("inputTokens") && (
+                        <span className="ml-2 text-xs text-amber-300">
+                          AI inferred
+                        </span>
+                      )}
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        className={inputClass}
+                        value={item.inputTokens}
+                        onChange={(event) =>
+                          updateReviewWorkload(index, "inputTokens", Number(event.target.value))
+                        }
+                      />
+                    </label>
+
+                    <label className={labelClass}>
+                      Average output tokens
+                      {item.inferredFields.includes("outputTokens") && (
+                        <span className="ml-2 text-xs text-amber-300">
+                          AI inferred
+                        </span>
+                      )}
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        className={inputClass}
+                        value={item.outputTokens}
+                        onChange={(event) =>
+                          updateReviewWorkload(index, "outputTokens", Number(event.target.value))
+                        }
+                      />
+                    </label>
+
+                    <label className={labelClass}>
+                      Task type
+                      {item.inferredFields.includes("taskType") && (
+                        <span className="ml-2 text-xs text-amber-300">
+                          AI inferred
+                        </span>
+                      )}
+                      <select
+                        className={inputClass}
+                        value={item.taskType}
+                        onChange={(event) =>
+                          updateReviewWorkload(index, "taskType", event.target.value as IntakeWorkload["taskType"])
+                        }
+                      >
+                        {TASK_TYPES.map((task) => (
+                          <option key={task} value={task}>
+                            {task}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className={labelClass}>
+                      Quality requirement
+                      {item.inferredFields.includes("quality") && (
+                        <span className="ml-2 text-xs text-amber-300">
+                          AI inferred
+                        </span>
+                      )}
+                      <select
+                        className={inputClass}
+                        value={item.quality}
+                        onChange={(event) =>
+                          updateReviewWorkload(index, "quality", event.target.value as IntakeWorkload["quality"])
+                        }
+                      >
+                        {QUALITY_OPTIONS.map((quality) => (
+                          <option key={quality} value={quality}>
+                            {quality}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className={labelClass}>
+                      Repeated prefix share (%)
+                      {item.inferredFields.includes("cacheShare") && (
+                        <span className="ml-2 text-xs text-amber-300">
+                          AI inferred
+                        </span>
+                      )}
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="any"
+                        className={inputClass}
+                        value={item.cacheShare}
+                        onChange={(event) =>
+                          updateReviewWorkload(index, "cacheShare", Number(event.target.value))
+                        }
+                      />
+                    </label>
+
+                    <label className={labelClass}>
+                      Batch eligible share (%)
+                      {item.inferredFields.includes("batchShare") && (
+                        <span className="ml-2 text-xs text-amber-300">
+                          AI inferred
+                        </span>
+                      )}
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="any"
+                        className={inputClass}
+                        value={item.batchShare}
+                        onChange={(event) =>
+                          updateReviewWorkload(index, "batchShare", Number(event.target.value))
+                        }
+                      />
+                    </label>
+                  </div>
+
+                  <div className="mt-5 rounded-lg border border-amber-400/20 bg-amber-400/5 p-3">
+                    <p className="text-xs font-semibold text-amber-200">
+                      AI-inferred fields
+                    </p>
+                    <p className="mt-1 text-sm text-gray-300">
+                      {item.inferredFields.length > 0
+                        ? item.inferredFields
+                            .map((field) => INFERRED_LABELS[field])
+                            .join(", ")
+                        : "No fields marked as inferred."}
+                    </p>
+                  </div>
+                </section>
+              ))}
+
+              <button
+                type="button"
+                onClick={applyReviewedWorkloads}
+                className="rounded-xl bg-emerald-400 px-6 py-3 font-bold text-[#07130D] transition hover:bg-emerald-300"
+              >
+                Apply reviewed workloads
+              </button>
+            </div>
+          )}
+        </section>
+
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className="mt-10 space-y-6"
+        >
+          <div>
+            <h2 className="text-xl font-bold">
+              Manual workload configuration
+            </h2>
+            <p className="mt-2 text-sm text-gray-400">
+              You can always enter or edit your workload details manually.
+            </p>
+          </div>
+
           {workloads.map((item, index) => {
             const availableModels = getModelsByProvider(item.provider);
             const selectedModel = availableModels.find(
@@ -360,6 +863,19 @@ export default function WorkloadPage() {
                     </button>
                   )}
                 </div>
+
+                {item.inferredFields && item.inferredFields.length > 0 && (
+                  <div className="mt-5 rounded-lg border border-amber-400/20 bg-amber-400/5 p-3">
+                    <p className="text-xs font-semibold text-amber-200">
+                      Originally inferred by AI
+                    </p>
+                    <p className="mt-1 text-sm text-gray-300">
+                      {item.inferredFields
+                        .map((field) => INFERRED_LABELS[field])
+                        .join(", ")}
+                    </p>
+                  </div>
+                )}
 
                 <div className="mt-8 grid gap-6 md:grid-cols-2">
                   <label className={labelClass}>

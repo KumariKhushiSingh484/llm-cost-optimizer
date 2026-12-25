@@ -14,7 +14,7 @@ import path from "node:path";
 function createFirebaseAdminApp() {
   const serviceAccountPath = path.join(
     process.cwd(),
-    "meterline-service-account.json"
+    "meterline-service-account.json.json"
   );
 
   const serviceAccount = JSON.parse(
