@@ -334,7 +334,11 @@ function getCheaperModel(
         candidate.id !== current.id &&
         candidate.inputPricePerMillion > 0 &&
         candidate.outputPricePerMillion > 0 &&
-        TIER_RANK[candidate.tier] <= maxTier
+        TIER_RANK[candidate.tier] <= maxTier &&
+        (
+          quality !== "Good enough is fine" ||
+          candidate.tier !== "smallest"
+        )
     )
     .map((candidate) => ({
       candidate,
@@ -368,6 +372,7 @@ function getRoutingModel(
         candidate.pricingVerified &&
         candidate.availability === "production" &&
         candidate.tier === "smallest" &&
+        candidate.provider === current.provider &&
         candidate.id !== current.id &&
         candidate.inputPricePerMillion > 0 &&
         candidate.outputPricePerMillion > 0

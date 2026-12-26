@@ -398,6 +398,27 @@ describe("Cost Engine", () => {
     expect(result.breakdown[0].routingSavings).toBeGreaterThan(0);
     expectSavingsToReconcile(result.breakdown[0]);
   });
+      it("routes requests only to a model from the same provider", () => {
+    const result = calculateWorkloadCost([
+      getWorkload(openAIFlagship, {
+        quality: "Good enough is fine",
+        taskType: "Chat",
+      }),
+    ]);
+
+    const openAISmallest = getModel("OpenAI", "smallest");
+    const item = result.breakdown[0];
+
+    expect(item.routingSavings).toBeGreaterThan(0);
+
+    expect(
+      item.reasons.some((reason) =>
+        reason.includes(openAISmallest.name)
+      )
+    ).toBe(true);
+
+    expectSavingsToReconcile(item);
+  });
 
   it("does not route batch-eligible requests", () => {
     const result = calculateWorkloadCost([

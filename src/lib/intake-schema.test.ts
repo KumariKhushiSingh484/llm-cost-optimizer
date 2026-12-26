@@ -1,6 +1,8 @@
+
 import { describe, expect, it } from "vitest";
 import {
   intakeResponseSchema,
+  normalizeIntakeResponse,
   type IntakeResponse,
 } from "@/lib/intake-schema";
 
@@ -24,7 +26,6 @@ const validResponse: IntakeResponse = {
 describe("intakeResponseSchema", () => {
   it("accepts a valid AI workload response", () => {
     const result = intakeResponseSchema.safeParse(validResponse);
-
     expect(result.success).toBe(true);
   });
 
@@ -113,5 +114,72 @@ describe("intakeResponseSchema", () => {
     });
 
     expect(result.success).toBe(false);
+  });
+});
+
+describe("normalizeIntakeResponse", () => {
+  it("normalizes Google provider alias to Google Gemini", () => {
+    const result = normalizeIntakeResponse({
+      workloads: [
+        {
+          ...validResponse.workloads[0],
+          provider: "Google",
+        },
+      ],
+    });
+
+    expect(
+      (result as IntakeResponse).workloads[0].provider
+    ).toBe("Google Gemini");
+
+    expect(intakeResponseSchema.safeParse(result).success).toBe(true);
+  });
+
+  it("normalizes Code generation task type", () => {
+    const result = normalizeIntakeResponse({
+      workloads: [
+        {
+          ...validResponse.workloads[0],
+          taskType: "Code generation",
+        },
+      ],
+    });
+
+    expect(
+      (result as IntakeResponse).workloads[0].taskType
+    ).toBe("Code Generation");
+
+    expect(intakeResponseSchema.safeParse(result).success).toBe(true);
+  });
+
+  it("does not guess an ambiguous Production quality value", () => {
+    const result = normalizeIntakeResponse({
+      workloads: [
+        {
+          ...validResponse.workloads[0],
+          quality: "Production",
+        },
+      ],
+    });
+
+    expect(intakeResponseSchema.safeParse(result).success).toBe(false);
+  });
+
+  it("clears an unknown model and marks it as inferred", () => {
+    const result = normalizeIntakeResponse({
+      workloads: [
+        {
+          ...validResponse.workloads[0],
+          model: "unknown-model-name",
+          inferredFields: [],
+        },
+      ],
+    });
+
+    const workload = (result as IntakeResponse).workloads[0];
+
+    expect(workload.model).toBe("");
+    expect(workload.inferredFields).toContain("model");
+    expect(intakeResponseSchema.safeParse(result).success).toBe(true);
   });
 });

@@ -1,4 +1,3 @@
-
 "use client";
 
 import {
@@ -11,6 +10,7 @@ import Link from "next/link";
 
 import {
   PROVIDERS,
+  MODEL_CATALOGUE,
   getModelsByProvider,
 } from "@/lib/models";
 
@@ -18,6 +18,11 @@ import {
   intakeResponseSchema,
   type IntakeWorkload,
 } from "@/lib/intake-schema";
+
+import {
+  calculateWorkloadCost,
+  type CostEngineResult,
+} from "@/lib/cost-engine";
 
 type Workload = {
   id: string;
@@ -192,8 +197,18 @@ function validateWorkloads(workloads: Workload[]): string | null {
       { name: "Monthly requests", value: item.requests, min: 1 },
       { name: "Input tokens", value: item.inputTokens, min: 0 },
       { name: "Output tokens", value: item.outputTokens, min: 0 },
-      { name: "Repeated prefix share", value: item.cacheShare, min: 0, max: 100 },
-      { name: "Batch eligible share", value: item.batchShare, min: 0, max: 100 },
+      {
+        name: "Repeated prefix share",
+        value: item.cacheShare,
+        min: 0,
+        max: 100,
+      },
+      {
+        name: "Batch eligible share",
+        value: item.batchShare,
+        min: 0,
+        max: 100,
+      },
     ];
 
     for (const field of numericFields) {
@@ -212,7 +227,9 @@ function validateWorkloads(workloads: Workload[]): string | null {
       }
 
       if (
-        ["Monthly requests", "Input tokens", "Output tokens"].includes(field.name) &&
+        ["Monthly requests", "Input tokens", "Output tokens"].includes(
+          field.name
+        ) &&
         !Number.isSafeInteger(number)
       ) {
         return `${label}: ${field.name} must be a whole number.`;
@@ -261,7 +278,11 @@ export default function WorkloadPage() {
 
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
-
+  const [costResult, setCostResult] =
+    useState<CostEngineResult | null>(null);
+const [shareUrl, setShareUrl] = useState("");
+const [isSharing, setIsSharing] = useState(false);
+const [shareError, setShareError] = useState("");
   const [description, setDescription] = useState("");
   const [isExtracting, setIsExtracting] = useState(false);
   const [intakeMessage, setIntakeMessage] = useState("");
@@ -280,6 +301,7 @@ export default function WorkloadPage() {
       saveSnapshot(updated);
       setError("");
       setSuccess(false);
+      setCostResult(null);
     } catch {
       setError(
         "Your browser could not save the form data. Please check browser storage."
@@ -293,8 +315,11 @@ export default function WorkloadPage() {
       saveSnapshot([...workloads, createWorkload()]);
       setError("");
       setSuccess(false);
+      setCostResult(null);
     } catch {
-      setError("Unable to save the new workload. Please check browser storage.");
+      setError(
+        "Unable to save the new workload. Please check browser storage."
+      );
       setSuccess(false);
     }
   }
@@ -304,32 +329,97 @@ export default function WorkloadPage() {
       saveSnapshot(workloads.filter((item) => item.id !== id));
       setError("");
       setSuccess(false);
+      setCostResult(null);
     } catch {
-      setError("Unable to update saved workloads. Please check browser storage.");
+      setError(
+        "Unable to update saved workloads. Please check browser storage."
+      );
       setSuccess(false);
     }
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
 
-    const validationError = validateWorkloads(workloads);
 
-    if (validationError) {
-      setError(validationError);
-      setSuccess(false);
-      return;
-    }
+async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  event.preventDefault();
+
+  const validationError = validateWorkloads(workloads);
+
+  if (validationError) {
+    setError(validationError);
+    setSuccess(false);
+    setCostResult(null);
+    return;
+  }
+
+  try {
+    const result = calculateWorkloadCost(workloads);
+
+    saveSnapshot(workloads);
+    setCostResult(result);
+    setError("");
+    setSuccess(true);
+    setShareUrl("");
+    setShareError("");
+    setIsSharing(true);
 
     try {
-      saveSnapshot(workloads);
-      setError("");
-      setSuccess(true);
-    } catch {
-      setError("Unable to save your workload. Please check browser storage.");
-      setSuccess(false);
+      const response = await fetch("/api/reports", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          currentMonthlyCost: result.currentMonthlyCost,
+          optimizedMonthlyCost: result.optimizedMonthlyCost,
+          monthlySavings: result.monthlySavings,
+          annualSavings: result.annualSavings,
+          savingsPercentage: result.savingsPercentage,
+          breakdown: result.breakdown.map((item) => ({
+            workloadId: item.workloadId,
+            currentModel: item.currentModel,
+            recommendedModel: item.recommendedModel,
+            currentMonthlyCost: item.currentMonthlyCost,
+            optimizedMonthlyCost: item.optimizedMonthlyCost,
+            annualSavings: item.annualSavings,
+            totalSavings: item.totalSavings,
+            reasons: item.reasons,
+            assumptions: item.assumptions,
+          })),
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Unable to create shareable report."
+        );
+      }
+
+      setShareUrl(
+        `${window.location.origin}${data.url}`
+      );
+    } catch (shareErr) {
+      setShareError(
+        shareErr instanceof Error
+          ? shareErr.message
+          : "Unable to create shareable report."
+      );
+    } finally {
+      setIsSharing(false);
     }
+  } catch (err) {
+    setCostResult(null);
+    setSuccess(false);
+    setError(
+      err instanceof Error
+        ? err.message
+        : "Unable to calculate workload costs. Please review your inputs."
+    );
   }
+}
+
 
   function clearAll() {
     const confirmed = window.confirm(
@@ -342,8 +432,11 @@ export default function WorkloadPage() {
       saveSnapshot([createWorkload()]);
       setError("");
       setSuccess(false);
+      setCostResult(null);
     } catch {
-      setError("Unable to clear and save the workload. Please check browser storage.");
+      setError(
+        "Unable to clear and save the workload. Please check browser storage."
+      );
       setSuccess(false);
     }
   }
@@ -457,6 +550,7 @@ export default function WorkloadPage() {
       );
       setError("");
       setSuccess(false);
+      setCostResult(null);
     } catch {
       setIntakeMessage(
         "Unable to save the reviewed workloads. Please check browser storage."
@@ -477,11 +571,11 @@ export default function WorkloadPage() {
             href="/"
             className="inline-flex items-center gap-2 text-sm text-cyan-400 hover:text-cyan-300"
           >
-            ← Back to home
+            â† Back to home
           </Link>
 
           <p className="mt-8 text-sm font-semibold uppercase tracking-[0.2em] text-cyan-400">
-            Meterline · LLM Cost Optimizer
+            Meterline Â· LLM Cost Optimizer
           </p>
 
           <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl lg:text-5xl">
@@ -537,7 +631,9 @@ export default function WorkloadPage() {
             id="description-help"
             className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-gray-500"
           >
-            <span>Do not include API keys, passwords, or private customer data.</span>
+            <span>
+              Do not include API keys, passwords, or private customer data.
+            </span>
             <span>{description.length}/4000</span>
           </div>
 
@@ -547,7 +643,9 @@ export default function WorkloadPage() {
             disabled={isExtracting}
             className="mt-5 rounded-xl bg-cyan-400 px-6 py-3 font-bold text-[#080D19] transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {isExtracting ? "Processing description..." : "Extract workload details"}
+            {isExtracting
+              ? "Processing description..."
+              : "Extract workload details"}
           </button>
 
           {intakeMessage && (
@@ -568,7 +666,7 @@ export default function WorkloadPage() {
                 </h3>
                 <p className="mt-2 text-sm leading-6 text-gray-400">
                   Check every value before applying it. Fields marked
-                  “AI inferred” were estimated from your description.
+                  â€œAI inferredâ€ were estimated from your description.
                   Correct them if necessary.
                 </p>
               </div>
@@ -595,7 +693,6 @@ export default function WorkloadPage() {
                         value={item.provider}
                         onChange={(event) => {
                           const provider = event.target.value as IntakeWorkload["provider"];
-                          const models = getModelsByProvider(provider);
 
                           setReviewWorkloads((current) =>
                             current.map((workload, itemIndex) =>
@@ -604,15 +701,16 @@ export default function WorkloadPage() {
                                     ...workload,
                                     provider,
                                     model: "",
-                                    inferredFields: workload.inferredFields.filter(
-                                      (field) => field !== "provider" && field !== "model"
-                                    ),
+                                    inferredFields:
+                                      workload.inferredFields.filter(
+                                        (field) =>
+                                          field !== "provider" &&
+                                          field !== "model"
+                                      ),
                                   }
                                 : workload
                             )
                           );
-
-                          void models;
                         }}
                       >
                         {PROVIDERS.map((provider) => (
@@ -634,13 +732,17 @@ export default function WorkloadPage() {
                         className={inputClass}
                         value={item.model}
                         onChange={(event) =>
-                          updateReviewWorkload(index, "model", event.target.value)
+                          updateReviewWorkload(
+                            index,
+                            "model",
+                            event.target.value
+                          )
                         }
                       >
                         <option value="">Select a model</option>
                         {getModelsByProvider(item.provider).map((model) => (
                           <option key={model.id} value={model.id}>
-                            {model.name} — {model.tier}
+                            {model.name} â€” {model.tier}
                           </option>
                         ))}
                       </select>
@@ -660,7 +762,11 @@ export default function WorkloadPage() {
                         className={inputClass}
                         value={item.requests}
                         onChange={(event) =>
-                          updateReviewWorkload(index, "requests", Number(event.target.value))
+                          updateReviewWorkload(
+                            index,
+                            "requests",
+                            Number(event.target.value)
+                          )
                         }
                       />
                     </label>
@@ -679,7 +785,11 @@ export default function WorkloadPage() {
                         className={inputClass}
                         value={item.inputTokens}
                         onChange={(event) =>
-                          updateReviewWorkload(index, "inputTokens", Number(event.target.value))
+                          updateReviewWorkload(
+                            index,
+                            "inputTokens",
+                            Number(event.target.value)
+                          )
                         }
                       />
                     </label>
@@ -698,7 +808,11 @@ export default function WorkloadPage() {
                         className={inputClass}
                         value={item.outputTokens}
                         onChange={(event) =>
-                          updateReviewWorkload(index, "outputTokens", Number(event.target.value))
+                          updateReviewWorkload(
+                            index,
+                            "outputTokens",
+                            Number(event.target.value)
+                          )
                         }
                       />
                     </label>
@@ -714,7 +828,11 @@ export default function WorkloadPage() {
                         className={inputClass}
                         value={item.taskType}
                         onChange={(event) =>
-                          updateReviewWorkload(index, "taskType", event.target.value as IntakeWorkload["taskType"])
+                          updateReviewWorkload(
+                            index,
+                            "taskType",
+                            event.target.value as IntakeWorkload["taskType"]
+                          )
                         }
                       >
                         {TASK_TYPES.map((task) => (
@@ -736,7 +854,11 @@ export default function WorkloadPage() {
                         className={inputClass}
                         value={item.quality}
                         onChange={(event) =>
-                          updateReviewWorkload(index, "quality", event.target.value as IntakeWorkload["quality"])
+                          updateReviewWorkload(
+                            index,
+                            "quality",
+                            event.target.value as IntakeWorkload["quality"]
+                          )
                         }
                       >
                         {QUALITY_OPTIONS.map((quality) => (
@@ -762,7 +884,11 @@ export default function WorkloadPage() {
                         className={inputClass}
                         value={item.cacheShare}
                         onChange={(event) =>
-                          updateReviewWorkload(index, "cacheShare", Number(event.target.value))
+                          updateReviewWorkload(
+                            index,
+                            "cacheShare",
+                            Number(event.target.value)
+                          )
                         }
                       />
                     </label>
@@ -782,7 +908,11 @@ export default function WorkloadPage() {
                         className={inputClass}
                         value={item.batchShare}
                         onChange={(event) =>
-                          updateReviewWorkload(index, "batchShare", Number(event.target.value))
+                          updateReviewWorkload(
+                            index,
+                            "batchShare",
+                            Number(event.target.value)
+                          )
                         }
                       />
                     </label>
@@ -885,7 +1015,11 @@ export default function WorkloadPage() {
                       className={inputClass}
                       value={item.provider}
                       onChange={(event) => {
-                        updateWorkload(item.id, "provider", event.target.value);
+                        updateWorkload(
+                          item.id,
+                          "provider",
+                          event.target.value
+                        );
                         updateWorkload(item.id, "model", "");
                       }}
                     >
@@ -910,8 +1044,10 @@ export default function WorkloadPage() {
                       <option value="">Select a model</option>
                       {availableModels.map((model) => (
                         <option key={model.id} value={model.id}>
-                          {model.name} — {model.tier}
-                          {!model.pricingVerified ? " (pricing unverified)" : ""}
+                          {model.name} â€” {model.tier}
+                          {!model.pricingVerified
+                            ? " (pricing unverified)"
+                            : ""}
                         </option>
                       ))}
                     </select>
@@ -954,7 +1090,11 @@ export default function WorkloadPage() {
                       placeholder="e.g. 2000"
                       value={item.inputTokens}
                       onChange={(event) =>
-                        updateWorkload(item.id, "inputTokens", event.target.value)
+                        updateWorkload(
+                          item.id,
+                          "inputTokens",
+                          event.target.value
+                        )
                       }
                     />
                   </label>
@@ -971,7 +1111,11 @@ export default function WorkloadPage() {
                       placeholder="e.g. 500"
                       value={item.outputTokens}
                       onChange={(event) =>
-                        updateWorkload(item.id, "outputTokens", event.target.value)
+                        updateWorkload(
+                          item.id,
+                          "outputTokens",
+                          event.target.value
+                        )
                       }
                     />
                   </label>
@@ -1023,7 +1167,11 @@ export default function WorkloadPage() {
                       className={inputClass}
                       value={item.cacheShare}
                       onChange={(event) =>
-                        updateWorkload(item.id, "cacheShare", event.target.value)
+                        updateWorkload(
+                          item.id,
+                          "cacheShare",
+                          event.target.value
+                        )
                       }
                     />
                     <span className="mt-2 block text-xs leading-5 text-gray-500">
@@ -1043,7 +1191,11 @@ export default function WorkloadPage() {
                       className={inputClass}
                       value={item.batchShare}
                       onChange={(event) =>
-                        updateWorkload(item.id, "batchShare", event.target.value)
+                        updateWorkload(
+                          item.id,
+                          "batchShare",
+                          event.target.value
+                        )
                       }
                     />
                     <span className="mt-2 block text-xs leading-5 text-gray-500">
@@ -1078,8 +1230,8 @@ export default function WorkloadPage() {
               role="status"
               className="rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-4 text-sm text-emerald-300"
             >
-              Your workload information has been validated and saved in
-              this browser.
+              Your workload information has been validated, calculated and
+              saved in this browser.
             </div>
           )}
 
@@ -1088,7 +1240,7 @@ export default function WorkloadPage() {
               type="submit"
               className="rounded-xl bg-cyan-400 px-7 py-4 font-bold text-[#080D19] transition hover:bg-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300 focus:ring-offset-2 focus:ring-offset-[#080D19]"
             >
-              Validate and save workload →
+              Calculate optimization â†’
             </button>
 
             <button
@@ -1105,6 +1257,500 @@ export default function WorkloadPage() {
             It is not yet stored in a cloud database or shared with anyone.
           </p>
         </form>
+
+        {costResult && (
+          <section
+            aria-labelledby="cost-results-heading"
+            className="mt-12 space-y-6 rounded-2xl border border-cyan-400/20 bg-[#111A2B] p-5 shadow-xl sm:p-8"
+          >
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-widest text-cyan-400">
+                Cost analysis
+              </p>
+              <h2
+                id="cost-results-heading"
+                className="mt-2 text-2xl font-bold"
+              >
+                Your estimated optimization results
+              </h2>
+              <p className="mt-2 text-sm leading-6 text-gray-400">
+                Estimates are based on the model pricing catalogue and the
+                assumptions listed below. Actual provider invoices may differ.
+              </p>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-xl border border-white/10 bg-[#0B1220] p-4">
+                <p className="text-sm text-gray-400">
+                  Current monthly cost
+                </p>
+                <p className="mt-2 text-2xl font-bold tabular-nums">
+                  ${costResult.currentMonthlyCost.toFixed(2)}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-[#0B1220] p-4">
+                <p className="text-sm text-gray-400">
+                  Optimized monthly cost
+                </p>
+                <p className="mt-2 text-2xl font-bold tabular-nums">
+                  ${costResult.optimizedMonthlyCost.toFixed(2)}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-emerald-400/20 bg-emerald-400/5 p-4">
+                <p className="text-sm text-gray-300">
+                  Estimated monthly savings
+                </p>
+                <p className="mt-2 text-2xl font-bold tabular-nums text-emerald-300">
+                  ${costResult.monthlySavings.toFixed(2)}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-[#0B1220] p-4">
+                <p className="text-sm text-gray-400">
+                  Estimated annual savings
+                </p>
+                <p className="mt-2 text-2xl font-bold tabular-nums">
+                  ${costResult.annualSavings.toFixed(2)}
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-white/10 bg-[#0B1220] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-semibold">Estimated savings rate</h3>
+                <p className="text-lg font-bold text-emerald-300">
+                  {costResult.savingsPercentage.toFixed(1)}%
+                </p>
+              </div>
+
+              <div
+                className="mt-3 h-3 overflow-hidden rounded-full bg-white/10"
+                role="progressbar"
+                aria-label="Estimated savings percentage"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.min(
+                  100,
+                  Math.max(0, costResult.savingsPercentage)
+                )}
+              >
+                <div
+                  className="h-full rounded-full bg-emerald-400"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.max(0, costResult.savingsPercentage)
+                    )}%`,
+                  }}
+                />
+              </div>
+            </div>
+                        <div className="rounded-xl border border-cyan-400/20 bg-[#0B1220] p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-semibold text-white">
+                    Share this report
+                  </h3>
+                  <p className="mt-1 text-sm text-gray-400">
+                    Create a shareable public link to your cost optimization
+                    results. Personal information is not included.
+                  </p>
+                </div>
+
+                {isSharing && (
+                  <span className="text-sm text-cyan-300">
+                    Creating secure share link...
+                  </span>
+                )}
+              </div>
+
+              {shareUrl && (
+                <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+                  <input
+                    type="text"
+                    readOnly
+                    value={shareUrl}
+                    aria-label="Public report URL"
+                    className="min-w-0 flex-1 rounded-lg border border-white/10 bg-[#060B14] px-3 py-2 text-sm text-gray-200 outline-none"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(shareUrl);
+                        setShareError("");
+                      } catch {
+                        setShareError(
+                          "Unable to copy link. Please copy it manually."
+                        );
+                      }
+                    }}
+                    className="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-black transition hover:bg-cyan-400"
+                  >
+                    Copy link
+                  </button>
+
+                  <a
+                    href={shareUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-lg border border-white/15 px-4 py-2 text-center text-sm font-semibold text-white transition hover:bg-white/10"
+                  >
+                    Open report
+                  </a>
+                </div>
+              )}
+
+              {shareError && (
+                <p role="alert" className="mt-3 text-sm text-red-400">
+                  {shareError}
+                </p>
+              )}
+
+              {!isSharing && !shareUrl && !shareError && (
+                <p className="mt-3 text-xs text-gray-500">
+                  Calculate your workload costs to generate a public report link.
+                </p>
+              )}
+            </div>
+
+            {costResult.warnings.length > 0 && (
+              <div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4">
+                <h3 className="font-semibold text-amber-200">
+                  Calculation warnings
+                </h3>
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-gray-300">
+                  {costResult.warnings.map((warning, index) => (
+                    <li key={`${index}-${warning}`}>{warning}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="space-y-4">
+              <h3 className="text-lg font-bold">
+                Workload-by-workload breakdown
+              </h3>
+
+              {costResult.breakdown.map((item, index) => {
+                const savingParts = [
+                  {
+                    label: "Model downgrade",
+                    value: item.modelDowngradeSavings,
+                  },
+                  {
+                    label: "Batch processing",
+                    value: item.batchSavings,
+                  },
+                  {
+                    label: "Request routing",
+                    value: item.routingSavings,
+                  },
+                  {
+                    label: "Prompt caching",
+                    value: item.cachingSavings,
+                  },
+                  {
+                    label: "Committed capacity assumption",
+                    value: item.committedCapacitySavings,
+                  },
+                ];
+
+                const maxSaving = Math.max(
+                  1,
+                  ...savingParts.map((part) => part.value)
+                );
+const sourceWorkload = workloads.find(
+  (workload) => workload.id === item.workloadId
+);
+
+const topAlternatives = sourceWorkload
+  ? MODEL_CATALOGUE
+      .filter((model) => {
+        if (
+          model.provider !== sourceWorkload.provider ||
+          !model.pricingVerified ||
+          model.availability !== "production" ||
+          model.inputPricePerMillion <= 0 ||
+          model.outputPricePerMillion <= 0 ||
+          model.id === sourceWorkload.model ||
+          model.name === item.currentModel
+        ) {
+          return false;
+        }
+
+        if (
+          sourceWorkload.quality === "Must stay frontier" &&
+          model.tier !== "flagship"
+        ) {
+          return false;
+        }
+
+        if (
+          sourceWorkload.quality === "Good enough is fine" &&
+          model.tier === "smallest"
+        ) {
+          return false;
+        }
+
+        return true;
+      })
+      .map((model) => {
+        const monthlyRequests = Number(sourceWorkload.requests) || 0;
+        const inputTokens = Number(sourceWorkload.inputTokens) || 0;
+        const outputTokens = Number(sourceWorkload.outputTokens) || 0;
+
+        const monthlyCost =
+          (
+            monthlyRequests *
+            inputTokens *
+            model.inputPricePerMillion
+          ) /
+            1_000_000 +
+          (
+            monthlyRequests *
+            outputTokens *
+            model.outputPricePerMillion
+          ) /
+            1_000_000;
+
+        return {
+          ...model,
+          estimatedMonthlyCost: monthlyCost,
+        };
+      })
+      .sort(
+        (a, b) =>
+          a.estimatedMonthlyCost - b.estimatedMonthlyCost
+      )
+      .slice(0, 3)
+  : [];
+                return (
+                  <article
+                    key={item.workloadId}
+                    className="rounded-xl border border-white/10 bg-[#0B1220] p-4 sm:p-5"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h4 className="font-semibold">
+                          Workload {index + 1}
+                        </h4>
+                        <p className="mt-1 text-sm text-gray-400">
+                          {item.currentModel}{" "}
+                          <span aria-hidden="true">â†’</span>{" "}
+                          {item.recommendedModel}
+                        </p>
+                      </div>
+
+                      <p className="text-lg font-bold text-emerald-300">
+                        ${item.totalSavings.toFixed(2)}/mo saved
+                      </p>
+                    </div>
+
+                    <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+                      <div>
+                        <p className="text-gray-500">Current</p>
+                        <p className="mt-1 font-semibold">
+                          ${item.currentMonthlyCost.toFixed(2)}/mo
+                        </p>
+                      </div>
+
+                      <div>
+                        <p className="text-gray-500">Optimized</p>
+                        <p className="mt-1 font-semibold">
+                          ${item.optimizedMonthlyCost.toFixed(2)}/mo
+                        </p>
+                      </div>
+
+                      <div>
+                        <p className="text-gray-500">Annual savings</p>
+                        <p className="mt-1 font-semibold">
+                          ${item.annualSavings.toFixed(2)}
+                        </p>
+                      </div>
+                    </div>
+                    {topAlternatives.length > 0 && (
+  <div className="mt-5 rounded-xl border border-cyan-400/20 bg-cyan-400/5 p-4">
+    <h5 className="text-sm font-bold text-cyan-200">
+      Top 3 Alternative Models
+    </h5>
+
+    <p className="mt-1 text-xs leading-5 text-gray-400">
+      Same-provider alternatives ranked by estimated standard
+      token cost. Actual quality should be validated with your
+      own workload tests.
+    </p>
+
+    <div className="mt-3 space-y-3">
+      {topAlternatives.map((model, modelIndex) => (
+        <div
+          key={model.id}
+          className="rounded-lg border border-white/10 bg-[#0B1220] p-3"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <p className="text-sm font-semibold text-white">
+                {modelIndex + 1}. {model.name}
+              </p>
+
+              <p className="mt-1 text-xs text-gray-400">
+                Catalogue tier: {model.tier}
+              </p>
+            </div>
+
+            <p className="text-sm font-bold text-emerald-300">
+              ${model.estimatedMonthlyCost.toFixed(2)}/mo
+            </p>
+          </div>
+
+          <p className="mt-2 text-xs leading-5 text-gray-400">
+            {model.tier === "flagship"
+              ? "Higher-capability tier; generally higher cost. Validate against your quality requirement."
+              : model.tier === "mid-tier"
+                ? "Middle capability and cost tier; test output quality before switching."
+                : "Lowest catalogue tier and potentially lowest cost; test carefully for quality-sensitive tasks."}
+          </p>
+
+          <a
+            href={model.source}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-2 inline-block text-xs font-medium text-cyan-300 underline underline-offset-4"
+          >
+            Official pricing / model source
+          </a>
+        </div>
+      ))}
+    </div>
+
+    <p className="mt-3 text-xs text-gray-500">
+      Estimates exclude caching, batch discounts and other
+      optimizations. Actual charges may vary.
+    </p>
+  </div>
+)}
+
+{topAlternatives.length === 0 && (
+  <p className="mt-4 text-xs text-gray-500">
+    No eligible alternative models are currently available
+    for this provider and quality requirement.
+  </p>
+)}
+
+                    <div className="mt-5 space-y-3">
+                      <h5 className="text-sm font-semibold">
+                        Savings contribution (estimates)
+                      </h5>
+
+                      {savingParts.map((part) => (
+                        <div key={part.label}>
+                          <div className="mb-1 flex justify-between gap-3 text-xs">
+                            <span className="text-gray-400">
+                              {part.label}
+                            </span>
+                            <span className="tabular-nums">
+                              ${part.value.toFixed(2)}
+                            </span>
+                          </div>
+
+                          <div className="h-2 overflow-hidden rounded-full bg-white/10">
+                            <div
+                              className="h-full rounded-full bg-cyan-400"
+                              style={{
+                                width: `${Math.max(
+                                  0,
+                                  Math.min(
+                                    100,
+                                    (part.value / maxSaving) * 100
+                                  )
+                                )}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {item.reasons.length > 0 && (
+                      <div className="mt-5">
+                        <h5 className="text-sm font-semibold">
+                          Why this is recommended
+                        </h5>
+                        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6 text-gray-300">
+                          {item.reasons.map((reason, reasonIndex) => (
+                            <li key={`${reasonIndex}-${reason}`}>
+                              {reason}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {item.assumptions.length > 0 && (
+                      <details className="mt-5 rounded-lg border border-white/10 p-3">
+                        <summary className="cursor-pointer text-sm font-semibold text-gray-300">
+                          Calculation assumptions ({item.assumptions.length})
+                        </summary>
+                        <ul className="mt-3 list-disc space-y-2 pl-5 text-xs leading-5 text-gray-400">
+                          {item.assumptions.map(
+                            (assumption, assumptionIndex) => (
+                              <li
+                                key={`${assumptionIndex}-${assumption}`}
+                              >
+                                {assumption}
+                              </li>
+                            )
+                          )}
+                        </ul>
+                      </details>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+
+            {costResult.monthlySavings > 1000 && (
+              <div className="rounded-xl border border-cyan-400/30 bg-cyan-400/5 p-5">
+                <h3 className="text-lg font-bold">
+                  Significant optimization opportunity
+                </h3>
+                <p className="mt-2 text-sm leading-6 text-gray-300">
+                  This estimate indicates more than $1,000 in potential
+                  monthly savings. Meterline can help teams validate model
+                  quality and implement an optimization plan.
+                </p>
+                <p className="mt-3 text-xs text-gray-400">
+                  Configure Meterlineâ€™s verified contact destination before
+                  publishing this call to action.
+                </p>
+              </div>
+            )}
+
+            {costResult.monthlySavings < 50 && (
+              <div className="rounded-xl border border-white/10 bg-[#0B1220] p-5">
+                <h3 className="font-semibold">
+                  Your workload may already be cost-efficient
+                </h3>
+                <p className="mt-2 text-sm leading-6 text-gray-400">
+                  The estimated savings are below $50 per month. Avoid
+                  changing models solely for a small projected saving;
+                  validate quality and operational impact first.
+                </p>
+              </div>
+            )}
+
+            <p className="text-xs leading-5 text-gray-500">
+              These are planning estimates, not guaranteed savings. Model
+              quality, cache hit rates, actual traffic mix, provider pricing
+              changes and negotiated discounts can change real costs.
+              Committed capacity uses an illustrative 20% assumption and is
+              not a provider offer.
+            </p>
+          </section>
+        )}
       </div>
     </main>
   );

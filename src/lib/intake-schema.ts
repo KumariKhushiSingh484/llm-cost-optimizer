@@ -86,6 +86,97 @@ export const intakeResponseSchema = z
   })
   .strict();
 
+export function normalizeIntakeResponse(input: unknown): unknown {
+  if (
+    typeof input !== "object" ||
+    input === null ||
+    !("workloads" in input) ||
+    !Array.isArray(input.workloads)
+  ) {
+    return input;
+  }
+
+  const providerAliases: Record<string, string> = {
+    google: "Google Gemini",
+    gemini: "Google Gemini",
+    "google gemini": "Google Gemini",
+    anthropic: "Anthropic",
+    claude: "Anthropic",
+    openai: "OpenAI",
+    mistral: "Mistral",
+    deepseek: "DeepSeek",
+  };
+
+  const taskAliases: Record<string, string> = {
+    chat: "Chat",
+    "classification / extraction": "Classification / Extraction",
+    "classification/extraction": "Classification / Extraction",
+    summarisation: "Summarisation",
+    summarization: "Summarisation",
+    "code generation": "Code Generation",
+    "rag / q&a": "RAG / Q&A",
+    "rag/q&a": "RAG / Q&A",
+    "agentic / multi-step": "Agentic / Multi-step",
+    "agentic/multi-step": "Agentic / Multi-step",
+  };
+
+  return {
+    ...input,
+    workloads: input.workloads.map((item: unknown) => {
+      if (typeof item !== "object" || item === null) {
+        return item;
+      }
+
+      const workload = { ...item } as Record<string, unknown>;
+
+      if (typeof workload.provider === "string") {
+        const alias =
+          providerAliases[workload.provider.trim().toLowerCase()];
+
+        if (alias) workload.provider = alias;
+      }
+
+      if (typeof workload.taskType === "string") {
+        const alias =
+          taskAliases[workload.taskType.trim().toLowerCase()];
+
+        if (alias) workload.taskType = alias;
+      }
+
+      const inferredFields = Array.isArray(workload.inferredFields)
+        ? workload.inferredFields.filter(
+            (field): field is string => typeof field === "string"
+          )
+        : [];
+
+      if (
+        typeof workload.provider === "string" &&
+        PROVIDERS.includes(
+          workload.provider as (typeof PROVIDERS)[number]
+        ) &&
+        typeof workload.model === "string" &&
+        workload.model.trim() !== ""
+      ) {
+        const models = getModelsByProvider(
+          workload.provider as (typeof PROVIDERS)[number]
+        );
+
+        if (!models.some((model) => model.id === workload.model)) {
+          workload.model = "";
+
+          if (!inferredFields.includes("model")) {
+            inferredFields.push("model");
+          }
+        }
+      }
+
+      workload.inferredFields = [...new Set(inferredFields)];
+
+      return workload;
+    }),
+  };
+}
+
 export type IntakeWorkload = z.infer<
   typeof workloadSchema
 >;
