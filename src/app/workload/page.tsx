@@ -627,11 +627,11 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
             href="/"
             className="inline-flex items-center gap-2 text-sm text-cyan-400 hover:text-cyan-300"
           >
-            Ã¢â€ Â Back to home
+            Back to home
           </Link>
 
           <p className="mt-8 text-sm font-semibold uppercase tracking-[0.2em] text-cyan-400">
-            Meterline Ã‚Â· LLM Cost Optimizer
+            METERLINE - LLM COST OPTIMIZER
           </p>
 
           <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl lg:text-5xl">
@@ -722,7 +722,7 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
                 </h3>
                 <p className="mt-2 text-sm leading-6 text-gray-400">
                   Check every value before applying it. Fields marked
-                  Ã¢â‚¬Å“AI inferredÃ¢â‚¬Â were estimated from your description.
+                  ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“AI inferredÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â were estimated from your description.
                   Correct them if necessary.
                 </p>
               </div>
@@ -798,7 +798,7 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
                         <option value="">Select a model</option>
                         {getModelsByProvider(item.provider).map((model) => (
                           <option key={model.id} value={model.id}>
-                            {model.name} Ã¢â‚¬â€ {model.tier}
+                            {model.name} ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â {model.tier}
                           </option>
                         ))}
                       </select>
@@ -1100,7 +1100,7 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
                       <option value="">Select a model</option>
                       {availableModels.map((model) => (
                         <option key={model.id} value={model.id}>
-                          {model.name} Ã¢â‚¬â€ {model.tier}
+                          {model.name} ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â {model.tier}
                           {!model.pricingVerified
                             ? " (pricing unverified)"
                             : ""}
@@ -1296,7 +1296,7 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
               type="submit"
               className="rounded-xl bg-cyan-400 px-7 py-4 font-bold text-[#080D19] transition hover:bg-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300 focus:ring-offset-2 focus:ring-offset-[#080D19]"
             >
-              Calculate optimization Ã¢â€ â€™
+              Calculate optimization ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢
             </button>
 
             <button
@@ -1534,9 +1534,9 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
                       >
                         <option value="">Select monthly spend</option>
                         <option value="Under $100">Under $100</option>
-                        <option value="$100-$500">$100–$500</option>
-                        <option value="$500-$1,000">$500–$1,000</option>
-                        <option value="$1,000-$5,000">$1,000–$5,000</option>
+                        <option value="$100-$500">$100Ã¢â‚¬â€œ$500</option>
+                        <option value="$500-$1,000">$500Ã¢â‚¬â€œ$1,000</option>
+                        <option value="$1,000-$5,000">$1,000Ã¢â‚¬â€œ$5,000</option>
                         <option value="$5,000+">$5,000+</option>
                       </select>
                     </div>
@@ -1697,7 +1697,7 @@ const topAlternatives = sourceWorkload
                         </h4>
                         <p className="mt-1 text-sm text-gray-400">
                           {item.currentModel}{" "}
-                          <span aria-hidden="true">Ã¢â€ â€™</span>{" "}
+                          <span aria-hidden="true">ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢</span>{" "}
                           {item.recommendedModel}
                         </p>
                       </div>
@@ -1880,7 +1880,7 @@ const topAlternatives = sourceWorkload
                   quality and implement an optimization plan.
                 </p>
                 <p className="mt-3 text-xs text-gray-400">
-                  Configure MeterlineÃ¢â‚¬â„¢s verified contact destination before
+                  Configure MeterlineÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢s verified contact destination before
                   publishing this call to action.
                 </p>
               </div>
