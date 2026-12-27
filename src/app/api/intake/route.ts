@@ -343,6 +343,11 @@ export async function POST(request: Request) {
 
     // Provider error: conservatively settle the reserved amount.
     if (!cloudflareResponse.ok) {
+      const providerError = (await cloudflareResponse.text()).slice(0, 1000);
+      console.error("Cloudflare AI provider error:", {
+        status: cloudflareResponse.status,
+        body: providerError,
+      });
       await settleDailyBudget(
         reservation,
         MAX_RESERVED_COST_USD
