@@ -36,8 +36,12 @@ I also learned not to trust generated provider details or model output without c
 
 ## 5. How would I rate myself, and why?
 
-- **Discipline: 8/10** — I maintained consistent progress across the assignment, worked on six different days, and kept meaningful Git commits to track my progress.
-- **Code quality: 7/10** — I implemented automated tests, TypeScript checks, linting, and production builds. However, some features and documentation still need further improvement.
-- **Design sense: 7/10** — I focused on making SpendLens clean, understandable, and useful, while improving its branding and user-facing experience.
-- **Problem-solving: 8/10** — I investigated implementation issues, used error messages and tests to identify problems, and restored affected code rather than leaving broken changes.
-- **Product thinking: 7/10** — I considered the target users, LLM cost-saving opportunities, pricing assumptions, and go-to-market strategy, but real customer interviews and market validation remain incomplete.
+- **Discipline: 8/10** — I maintained consistent progress throughout the six-day assignment and worked on different days to complete the planned deliverables. I also maintained meaningful Git commits, which helped me track progress and keep the development history organized. I could improve further by estimating task durations more accurately and following a stricter daily schedule.
+
+- **Code quality: 7/10** — I implemented automated tests, TypeScript checks, linting, and production builds to improve reliability. I tried to keep the cost calculation logic deterministic and separate from the AI intake functionality. However, some features and documentation still need further improvement, and I would like to strengthen error handling and maintainability.
+
+- **Design sense: 7/10** — I focused on making SpendLens clean, understandable, and useful. I worked on the branding, workload input experience, and report presentation so that users can understand their potential savings without needing deep technical knowledge. More usability testing would help me improve the interface further.
+
+- **Problem-solving: 8/10** — I investigated implementation issues using error messages, test results, and repeated verification. When changes affected existing functionality, I worked to identify the cause and restore working behavior instead of ignoring the problem.
+
+- **Product thinking: 7/10** — I considered the target users, LLM cost-saving opportunities, pricing assumptions, and go-to-market strategy. However, real customer interviews and market validation remain incomplete. I would prioritize these activities before making strong claims about product demand.

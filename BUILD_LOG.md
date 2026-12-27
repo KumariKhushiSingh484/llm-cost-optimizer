@@ -82,21 +82,26 @@ Hours below are approximate, based on the developer's recollection. Git commit d
 - Complete public report sharing, expand tests, and prepare the product identity and remaining submission documentation.
 
 ## Day 6 — 2026-12-27
-**Hours worked:** Approximately 4–5 on 2026-12-26 and approximately 4–5 on 2026-12-27, based on the developer's recollection.
+**Hours worked:** Approximately 4–5 hours on 2026-12-26 and 7 hours on 2026-12-27.
 
 **Shipped today:**
-- On 2026-12-26, completed report-sharing and model-catalogue test work, reflected in `feat: complete report sharing and model catalogue tests`.
-- Added Firestore-backed public report creation/retrieval and public report presentation.
-- The local test suite later reported 96 passing tests across six files.
-- On 2026-12-27, applied SpendLens branding to the landing page, metadata, public report page, and Open Graph image.
-- Created the commit `feat: brand app as SpendLens`.
-- Re-ran typecheck, lint, tests, and production build. Typecheck, tests, and build passed; lint reported zero errors and two warnings in generated coverage files.
+- On 2026-12-26, completed report-sharing and model-catalogue test work, reflected in commit `feat: complete report sharing and model catalogue tests`.
+- Added Firestore-backed public report creation and retrieval, with public report presentation.
+- On 2026-12-27, added report email delivery and completed further assignment documentation, reflected in `feat: add report email delivery and complete assignment docs`.
+- Applied SpendLens branding and improved the landing page, metadata, public report page, and Open Graph presentation.
+- Fixed workload page text encoding and custom dropdown selection issues.
+- Added Cloudflare AI provider diagnostics and corrected the AI model endpoint URL. Production AI intake still requires a successful end-to-end verification.
+- Verified the automated test suite with 103 passing tests. TypeScript checks and production build passed. Lint completed with zero errors and two warnings in generated coverage files.
+- Prepared the three project screenshots, uploaded the demo video, and deployed the application at https://spendlens-nu-nine.vercel.app.
+- Previously recorded mobile Lighthouse results met the assignment thresholds: Performance 99, Accessibility 95, Best Practices 100, and SEO 100.
 
 **Learned:**
-- A shareable report should contain only the data intended for public viewing. Branding also needs to be consistent across the product UI, browser metadata, public reports, and social preview images.
+- Public reports should expose only information intended for sharing, while private lead details must remain protected.
+- Email delivery, report sharing, and social previews need to be tested as complete user workflows rather than only as isolated components.
+- External AI integrations require endpoint verification and production testing in addition to local schema and error-handling tests.
 
 **Stuck on:**
-- Email delivery and lead capture are not present in the current source snapshot. The submission still needs real screenshots and a demo video, a verified deployment URL, Lighthouse evidence, and customer conversations.
+- The Cloudflare AI intake endpoint was corrected, but successful production end-to-end verification is still pending. I will not consider this feature fully verified until a real production request succeeds.
+- Three real customer interviews were not completed, so the customer-discovery requirement remains incomplete.
 
-**Tomorrow:**
-- Complete outstanding assignment requirements and verify the deployed application and CI run before submission.
+**Tomorrow:** Not applicable. This is the final assignment day. Complete the remaining production verification and submit all deliverables before the deadline.

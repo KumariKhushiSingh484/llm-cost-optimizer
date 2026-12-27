@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import {
   useMemo,
@@ -1934,7 +1934,7 @@ const topAlternatives = sourceWorkload
                   quality and implement an optimization plan.
                 </p>
                 <p className="mt-3 text-xs text-gray-400">
-                  Configure SpendLens's verified contact destination before
+                  Configure SpendLens&apos;s verified contact destination before
                   publishing this call to action.
                 </p>
               </div>
