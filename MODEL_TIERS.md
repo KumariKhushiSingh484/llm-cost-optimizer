@@ -1,6 +1,6 @@
 # Model Quality Tiers and Selection Methodology
 
-**Last reviewed:** 2026-12-22
+**Last reviewed:** 2026-12-27
 
 ## 1. Purpose
 
@@ -219,8 +219,8 @@ The following table describes the current catalogue classifications.
 | Provider | Flagship | Mid-tier | Smallest |
 |---|---|---|---|
 | OpenAI | GPT-6.3 Astra | GPT-6.2 Sol, GPT-6.1 Terra | GPT-6 Luna |
-| Anthropic | Claude Fable 5.2 | Claude Opus 5.5, Claude Sonnet 5.5 | Claude Haiku 5.5 |
-| Google Gemini | Gemini 3.1 Pro Preview | Gemini 3.8 Flash | Gemini 3.1 Flash-Lite |
+| Anthropic | Claude Opus 5.6 | Claude Sonnet 5.6 | Claude Haiku 5.5 |
+| Google Gemini | Gemini 4 Carbon | Gemini 4 Neon, Gemini 4 Hydrogen, Gemini Helium | Gemini 3.5 Flash-Lite |
 | Mistral | Mistral Large 4 | Mistral Small 4 | Ministral 3 3B |
 | DeepSeek | DeepSeek V4 Pro | Not currently represented | DeepSeek V4.1 Flash |
 | Hosted Open-Weight | GPT-OSS 120B | Qwen 3.8 27B (Preview) | GPT-OSS 20B |
@@ -228,7 +228,7 @@ The following table describes the current catalogue classifications.
 Important catalogue notes:
 
 - These are internal catalogue tiers, not independently proven quality rankings.
-- Gemini entries are unverified and excluded from cost calculations.
+- Gemini entries are marked production and pricing-verified in the current source-code catalogue. The recorded prices use the Global pricing basis; regional and Vertex AI pricing must not be substituted.
 - Qwen 3.8 27B is marked as Preview and excluded from production recommendations.
 - DeepSeek currently has two represented API models, not three.
 - A missing tier must not be filled with an invented model.

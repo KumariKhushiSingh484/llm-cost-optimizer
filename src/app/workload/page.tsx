@@ -283,11 +283,67 @@ export default function WorkloadPage() {
 const [shareUrl, setShareUrl] = useState("");
 const [isSharing, setIsSharing] = useState(false);
 const [shareError, setShareError] = useState("");
+  const [reportEmail, setReportEmail] = useState("");
+  const [reportCompany, setReportCompany] = useState("");
+  const [reportRole, setReportRole] = useState("");
+  const [reportSpendBand, setReportSpendBand] = useState("");
+  const [isSendingReportEmail, setIsSendingReportEmail] = useState(false);
+  const [reportEmailMessage, setReportEmailMessage] = useState("");
   const [description, setDescription] = useState("");
   const [isExtracting, setIsExtracting] = useState(false);
   const [intakeMessage, setIntakeMessage] = useState("");
   const [reviewWorkloads, setReviewWorkloads] = useState<IntakeWorkload[]>([]);
 
+  async function sendReportEmail() {
+    if (!shareUrl || !reportEmail.trim()) {
+      setReportEmailMessage("Please enter your email address.");
+      return;
+    }
+
+    const reportId = shareUrl.split("/").filter(Boolean).pop();
+
+    if (!reportId || !/^[a-zA-Z0-9]{20}$/.test(reportId)) {
+      setReportEmailMessage("Invalid report link. Please regenerate the report.");
+      return;
+    }
+
+    setIsSendingReportEmail(true);
+    setReportEmailMessage("");
+
+    try {
+      const response = await fetch("/api/reports/email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reportId,
+          email: reportEmail.trim(),
+          company: reportCompany.trim(),
+          role: reportRole.trim(),
+          spendBand: reportSpendBand.trim(),
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error === "RATE_LIMIT_EXCEEDED"
+            ? "Too many attempts. Please try again later."
+            : data.error === "EMAIL_DELIVERY_FAILED"
+              ? "Email delivery failed. Please try again."
+              : "Unable to send the report email."
+        );
+      }
+
+      setReportEmailMessage("Report sent successfully. Please check your inbox.");
+    } catch (error) {
+      setReportEmailMessage(
+        error instanceof Error ? error.message : "Unable to send report."
+      );
+    } finally {
+      setIsSendingReportEmail(false);
+    }
+  }
   function updateWorkload<K extends keyof Workload>(
     id: string,
     field: K,
@@ -571,11 +627,11 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
             href="/"
             className="inline-flex items-center gap-2 text-sm text-cyan-400 hover:text-cyan-300"
           >
-            â† Back to home
+            Ã¢â€ Â Back to home
           </Link>
 
           <p className="mt-8 text-sm font-semibold uppercase tracking-[0.2em] text-cyan-400">
-            Meterline Â· LLM Cost Optimizer
+            Meterline Ã‚Â· LLM Cost Optimizer
           </p>
 
           <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl lg:text-5xl">
@@ -666,7 +722,7 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
                 </h3>
                 <p className="mt-2 text-sm leading-6 text-gray-400">
                   Check every value before applying it. Fields marked
-                  â€œAI inferredâ€ were estimated from your description.
+                  Ã¢â‚¬Å“AI inferredÃ¢â‚¬Â were estimated from your description.
                   Correct them if necessary.
                 </p>
               </div>
@@ -742,7 +798,7 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
                         <option value="">Select a model</option>
                         {getModelsByProvider(item.provider).map((model) => (
                           <option key={model.id} value={model.id}>
-                            {model.name} â€” {model.tier}
+                            {model.name} Ã¢â‚¬â€ {model.tier}
                           </option>
                         ))}
                       </select>
@@ -1044,7 +1100,7 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
                       <option value="">Select a model</option>
                       {availableModels.map((model) => (
                         <option key={model.id} value={model.id}>
-                          {model.name} â€” {model.tier}
+                          {model.name} Ã¢â‚¬â€ {model.tier}
                           {!model.pricingVerified
                             ? " (pricing unverified)"
                             : ""}
@@ -1240,7 +1296,7 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
               type="submit"
               className="rounded-xl bg-cyan-400 px-7 py-4 font-bold text-[#080D19] transition hover:bg-cyan-300 focus:outline-none focus:ring-2 focus:ring-cyan-300 focus:ring-offset-2 focus:ring-offset-[#080D19]"
             >
-              Calculate optimization â†’
+              Calculate optimization Ã¢â€ â€™
             </button>
 
             <button
@@ -1404,6 +1460,107 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
                 </div>
               )}
 
+              {shareUrl && (
+                <form
+                  onSubmit={async (event) => {
+                    event.preventDefault();
+                    await sendReportEmail();
+                  }}
+                  className="mt-5 border-t border-white/10 pt-5"
+                >
+                  <h4 className="font-semibold text-white">
+                    Email your report
+                  </h4>
+                  <p className="mt-1 text-sm text-gray-400">
+                    Receive your AI cost optimization results directly in your inbox.
+                  </p>
+
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <div className="sm:col-span-2">
+                      <label htmlFor="report-email" className="mb-1 block text-sm text-gray-300">
+                        Email address *
+                      </label>
+                      <input
+                        id="report-email"
+                        type="email"
+                        required
+                        maxLength={254}
+                        value={reportEmail}
+                        onChange={(event) => setReportEmail(event.target.value)}
+                        placeholder="you@company.com"
+                        className="w-full rounded-lg border border-white/10 bg-[#060B14] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="report-company" className="mb-1 block text-sm text-gray-300">
+                        Company (optional)
+                      </label>
+                      <input
+                        id="report-company"
+                        type="text"
+                        maxLength={120}
+                        value={reportCompany}
+                        onChange={(event) => setReportCompany(event.target.value)}
+                        placeholder="Company name"
+                        className="w-full rounded-lg border border-white/10 bg-[#060B14] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="report-role" className="mb-1 block text-sm text-gray-300">
+                        Your role (optional)
+                      </label>
+                      <input
+                        id="report-role"
+                        type="text"
+                        maxLength={100}
+                        value={reportRole}
+                        onChange={(event) => setReportRole(event.target.value)}
+                        placeholder="e.g. CTO"
+                        className="w-full rounded-lg border border-white/10 bg-[#060B14] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label htmlFor="report-spend" className="mb-1 block text-sm text-gray-300">
+                        Monthly AI spend (optional)
+                      </label>
+                      <select
+                        id="report-spend"
+                        value={reportSpendBand}
+                        onChange={(event) => setReportSpendBand(event.target.value)}
+                        className="w-full rounded-lg border border-white/10 bg-[#060B14] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400"
+                      >
+                        <option value="">Select monthly spend</option>
+                        <option value="Under $100">Under $100</option>
+                        <option value="$100-$500">$100–$500</option>
+                        <option value="$500-$1,000">$500–$1,000</option>
+                        <option value="$1,000-$5,000">$1,000–$5,000</option>
+                        <option value="$5,000+">$5,000+</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isSendingReportEmail}
+                    className="mt-4 rounded-lg bg-cyan-500 px-5 py-2.5 text-sm font-semibold text-black transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {isSendingReportEmail ? "Sending report..." : "Email me this report"}
+                  </button>
+
+                  {reportEmailMessage && (
+                    <p
+                      role="status"
+                      aria-live="polite"
+                      className="mt-3 text-sm text-cyan-300"
+                    >
+                      {reportEmailMessage}
+                    </p>
+                  )}
+                </form>
+              )}
               {shareError && (
                 <p role="alert" className="mt-3 text-sm text-red-400">
                   {shareError}
@@ -1540,7 +1697,7 @@ const topAlternatives = sourceWorkload
                         </h4>
                         <p className="mt-1 text-sm text-gray-400">
                           {item.currentModel}{" "}
-                          <span aria-hidden="true">â†’</span>{" "}
+                          <span aria-hidden="true">Ã¢â€ â€™</span>{" "}
                           {item.recommendedModel}
                         </p>
                       </div>
@@ -1723,7 +1880,7 @@ const topAlternatives = sourceWorkload
                   quality and implement an optimization plan.
                 </p>
                 <p className="mt-3 text-xs text-gray-400">
-                  Configure Meterlineâ€™s verified contact destination before
+                  Configure MeterlineÃ¢â‚¬â„¢s verified contact destination before
                   publishing this call to action.
                 </p>
               </div>

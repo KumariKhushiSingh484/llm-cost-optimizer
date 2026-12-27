@@ -51,10 +51,9 @@ https://platform.claude.com/docs/en/about-claude/pricing
 
 The current catalogue records:
 
-- Claude Fable 5.2
-- Claude Opus 5.5
-- Claude Sonnet 5.5
-- Claude Haiku 5.5
+- Claude Opus 5.6 — flagship — $4 input / $20 output per MTok
+- Claude Sonnet 5.6 — mid-tier — $2 input / $10 output per MTok
+- Claude Haiku 5.5 — smallest — $0.10 input / $0.50 output per MTok
 
 Important limitations:
 
@@ -64,26 +63,22 @@ Important limitations:
 - Haiku's listed standard rates apply to prompts up to 100K tokens.
 - Longer prompts may have different prices.
 - Regional inference premiums are not modelled.
-
 ### Google Gemini
 
 Official source:
 https://ai.google.dev/gemini-api/docs/pricing
 
-Current catalogue entries remain unverified:
+The current source-code catalogue records these entries:
 
-- Gemini 3.1 Pro Preview
-- Gemini 3.8 Flash
-- Gemini 3.1 Flash-Lite
+| Catalogue name | Input / output price per MTok |
+|---|---:|
+| Gemini 4 Carbon | $4 / $20 |
+| Gemini 4 Neon | $3 / $15 |
+| Gemini 4 Hydrogen | $1.50 / $7.50 |
+| Gemini Helium | $1.50 / $7.50 |
+| Gemini 3.5 Flash-Lite | $0.30 / $2.50 |
 
-Treatment:
-
-- Excluded from cost calculations and recommendations.
-- Exact Gemini Developer API model IDs must be confirmed.
-- Exact applicable pricing rows must be confirmed.
-- Vertex AI prices must not be substituted.
-- Zero values are placeholders, not free pricing.
-
+These entries are marked pricing-verified and production in `src/lib/models.ts`. The catalogue uses the Global pricing basis. Confirm exact API model IDs and applicable pricing rows against the official Gemini Developer API documentation before changing source-code values. Do not substitute Vertex AI or other regional pricing.
 ### Mistral
 
 Official source:
@@ -113,7 +108,7 @@ The current API model identifiers recorded are:
 | API model ID | Current documented model version |
 |---|---|
 | deepseek-v4-pro | DeepSeek-V4-Pro-0813 |
-| deepseek-flash | DeepSeek-V4.1-Flash-1017 |
+| deepseek-flash | DeepSeek-V4.1-Flash-1214 |
 
 Catalogue pricing basis: Peak pricing.
 
