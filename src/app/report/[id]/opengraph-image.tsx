@@ -3,7 +3,7 @@ import { ImageResponse } from "next/og";
 import { adminDb } from "@/lib/firebase-admin";
 
 export const runtime = "nodejs";
-export const alt = "Meterline LLM Cost Optimization Report";
+export const alt = "SpendLens AI Cost Optimization Report";
 export const size = {
   width: 1200,
   height: 630,
@@ -69,7 +69,7 @@ export default async function OpenGraphImage({
             letterSpacing: 5,
           }}
         >
-          METERLINE
+          SPENDLENS
         </div>
 
         <div
@@ -79,7 +79,7 @@ export default async function OpenGraphImage({
             fontWeight: 700,
           }}
         >
-          LLM Cost Optimization
+          AI Cost Optimization
         </div>
 
         <div
@@ -139,7 +139,7 @@ export default async function OpenGraphImage({
             color: "#64748b",
           }}
         >
-          AI cost analysis · Meterline
+          AI cost analysis - SpendLens by Meterline
         </div>
       </div>
     ),

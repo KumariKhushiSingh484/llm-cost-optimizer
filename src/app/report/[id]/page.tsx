@@ -9,7 +9,7 @@ export async function generateMetadata({
 }: ReportPageProps): Promise<Metadata> {
   const { id } = await params;
 
-  const title = "LLM Cost Optimization Report | Meterline";
+  const title = "SpendLens | AI Cost Optimization Report";
   const description =
     "View this public AI infrastructure cost optimization report and estimated savings.";
 
@@ -37,7 +37,7 @@ export async function generateMetadata({
 
     return {
       title,
-      description: `Estimated monthly AI cost savings: $${monthlySavings.toFixed(2)}. View the public Meterline optimization report.`,
+      description: `Estimated monthly AI cost savings: $${monthlySavings.toFixed(2)}. View the public SpendLens optimization report.`,
       openGraph: {
         type: "website",
         title,
@@ -47,7 +47,7 @@ export async function generateMetadata({
             url: `/report/${id}/opengraph-image`,
             width: 1200,
             height: 630,
-            alt: "Meterline cost optimization report",
+            alt: "SpendLens cost optimization report",
           },
         ],
       },
@@ -129,15 +129,15 @@ export default async function PublicReportPage({
     <main className="min-h-screen bg-slate-950 px-4 py-12 text-white">
       <div className="mx-auto max-w-4xl">
         <p className="text-sm font-semibold uppercase tracking-widest text-blue-400">
-          Meterline
+          SpendLens
         </p>
 
         <h1 className="mt-3 text-3xl font-bold sm:text-4xl">
-          LLM Cost Optimization Report
+          AI Cost Optimization Report
         </h1>
 
         <p className="mt-2 text-slate-400">
-          Public report · Private contact information is not displayed.
+          Public report - Private contact information is not displayed.
         </p>
 
         <section className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -219,7 +219,7 @@ export default async function PublicReportPage({
         </section>
 
         <footer className="mt-12 border-t border-slate-800 pt-6 text-sm text-slate-500">
-          Meterline · Estimated costs are based on the assumptions shown in
+          SpendLens by Meterline - Estimated costs are based on the assumptions shown in
           the original analysis.
         </footer>
       </div>

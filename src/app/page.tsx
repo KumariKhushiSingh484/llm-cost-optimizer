@@ -6,7 +6,7 @@ export default function Home() {
     <main className="min-h-screen bg-[#080D19] text-white">
       <nav className="mx-auto flex max-w-7xl items-center justify-between px-6 py-6">
       <Link href="/" className="text-2xl font-bold tracking-tight">
-  Meter<span className="text-cyan-400">line</span>
+  Spend<span className="text-cyan-400">Lens</span>
 </Link>
 
         <div className="hidden items-center gap-8 text-sm text-gray-400 md:flex">
@@ -166,7 +166,7 @@ export default function Home() {
         id="start"
         className="border-t border-white/10 px-6 py-10 text-center text-sm text-gray-500"
       >
-        © 2026 Meterline. Built for smarter AI economics.
+        © 2026 SpendLens by Meterline. Built for smarter AI economics.
       </footer>
     </main>
   );
