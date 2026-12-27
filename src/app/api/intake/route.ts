@@ -1,4 +1,4 @@
-
+﻿
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -312,7 +312,7 @@ export async function POST(request: Request) {
       providerRequestStarted = true;
 
       cloudflareResponse = await fetch(
-        `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${encodeURIComponent(model)}`,
+        `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`,
         {
           method: "POST",
           headers: {
@@ -444,3 +444,4 @@ export async function POST(request: Request) {
     );
   }
 }
+
