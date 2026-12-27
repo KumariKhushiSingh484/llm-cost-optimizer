@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import {
   useMemo,
@@ -633,7 +633,7 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
   }
 
   const inputClass =
-    "mt-2 block w-full rounded-xl border border-white/10 bg-[#0B1220] px-4 py-3 text-sm text-white outline-none transition placeholder:text-gray-500 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20";
+    "mt-2 block w-full rounded-xl border border-white/10 bg-[#0B1220] px-4 py-3 text-sm text-white [color-scheme:dark] outline-none transition placeholder:text-gray-500 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20";
 
   const labelClass = "block text-sm font-medium text-gray-300";
 
@@ -1082,45 +1082,67 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
                 <div className="mt-8 grid gap-6 md:grid-cols-2">
                   <label className={labelClass}>
                     Current provider *
-                    <select
-                      required
-                      className={inputClass}
-                      value={item.provider}
-                      onChange={(event) =>
-                        updateWorkloadProvider(
-                          item.id,
-                          event.target.value as Workload["provider"]
-                        )
-                      }
-                    >
-                      {PROVIDERS.map((provider) => (
-                        <option key={provider} value={provider}>
-                          {provider}
-                        </option>
-                      ))}
-                    </select>
+                    <details className="group relative mt-2">
+  <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl border border-white/10 bg-[#0B1220] px-4 py-3 text-sm text-white">
+    <span>{item.provider}</span>
+    <span aria-hidden="true" className="h-2 w-2 rotate-45 border-b-2 border-r-2 border-cyan-400"></span>
+  </summary>
+  <div className="absolute left-0 right-0 z-50 mt-2 max-h-64 overflow-y-auto rounded-xl border border-cyan-400/30 bg-[#111A2B] p-2 shadow-2xl">
+    {PROVIDERS.map((provider) => (
+      <button
+        key={provider}
+        type="button"
+        className={`block w-full rounded-lg px-4 py-3 text-left text-sm hover:bg-cyan-400/15 ${
+          item.provider === provider ? "bg-cyan-400/10 text-cyan-300" : "text-white"
+        }`}
+        onClick={(event) => {
+          updateWorkloadProvider(item.id, provider);
+          event.currentTarget.closest("details")?.removeAttribute("open");
+        }}
+      >
+        {provider}
+      </button>
+    ))}
+  </div>
+</details>
                   </label>
 
                   <label className={labelClass}>
                     Current model *
-                    <select
-                      required
-                      className={inputClass}
-                      value={item.model}
-                      onChange={(event) =>
-                        updateWorkload(item.id, "model", event.target.value)
-                      }
-                    >
-                      <option value="">Select a model</option>
-                      {availableModels.map((model) => (
-                        <option key={model.id} value={model.id}>
-                          {model.name}
-                          {!model.pricingVerified
-                            ? " (pricing unverified)"
-                            : ""}
-                        </option>
-                      ))}
-                    </select>
+                    <details className="group relative mt-2">
+  <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl border border-white/10 bg-[#0B1220] px-4 py-3 text-sm text-white">
+    <span>{selectedModel ? `${selectedModel.name}${!selectedModel.pricingVerified ? " (pricing unverified)" : ""}` : "Select a model"}</span>
+    <span aria-hidden="true" className="h-2 w-2 rotate-45 border-b-2 border-r-2 border-cyan-400"></span>
+  </summary>
+  <div className="absolute left-0 right-0 z-50 mt-2 max-h-72 overflow-y-auto rounded-xl border border-cyan-400/30 bg-[#111A2B] p-2 shadow-2xl">
+    <button
+      type="button"
+      className="block w-full rounded-lg px-4 py-3 text-left text-sm text-gray-300 hover:bg-cyan-400/15"
+      onClick={(event) => {
+        updateWorkload(item.id, "model", "");
+        event.currentTarget.closest("details")?.removeAttribute("open");
+      }}
+    >
+      Select a model
+    </button>
+    {availableModels.map((model) => (
+      <button
+        key={model.id}
+        type="button"
+        className={`block w-full rounded-lg px-4 py-3 text-left text-sm hover:bg-cyan-400/15 ${
+          item.model === model.id ? "bg-cyan-400/10 text-cyan-300" : "text-white"
+        }`}
+        onClick={(event) => {
+          updateWorkload(item.id, "model", model.id);
+          event.currentTarget.closest("details")?.removeAttribute("open");
+        }}
+      >
+        {model.name}{!model.pricingVerified ? " (pricing unverified)" : ""}
+        
+      </button>
+    ))}
+  </div>
+</details>
 
                     {selectedModel && (
                       <span className="mt-2 block text-xs text-gray-500">
@@ -1192,38 +1214,56 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
 
                   <label className={labelClass}>
                     Task type *
-                    <select
-                      required
-                      className={inputClass}
-                      value={item.taskType}
-                      onChange={(event) =>
-                        updateWorkload(item.id, "taskType", event.target.value)
-                      }
-                    >
-                      {TASK_TYPES.map((task) => (
-                        <option key={task} value={task}>
-                          {task}
-                        </option>
-                      ))}
-                    </select>
+                    <details className="group relative mt-2">
+  <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl border border-white/10 bg-[#0B1220] px-4 py-3 text-sm text-white">
+    <span>{item.taskType}</span>
+    <span aria-hidden="true" className="h-2 w-2 rotate-45 border-b-2 border-r-2 border-cyan-400"></span>
+  </summary>
+  <div className="absolute left-0 right-0 z-50 mt-2 max-h-64 overflow-y-auto rounded-xl border border-cyan-400/30 bg-[#111A2B] p-2 shadow-2xl">
+    {TASK_TYPES.map((task) => (
+      <button
+        key={task}
+        type="button"
+        className={`block w-full rounded-lg px-4 py-3 text-left text-sm hover:bg-cyan-400/15 ${
+          item.taskType === task ? "bg-cyan-400/10 text-cyan-300" : "text-white"
+        }`}
+        onClick={(event) => {
+          updateWorkload(item.id, "taskType", task);
+          event.currentTarget.closest("details")?.removeAttribute("open");
+        }}
+      >
+        {task}
+      </button>
+    ))}
+  </div>
+</details>
                   </label>
 
                   <label className={labelClass}>
                     Quality requirement *
-                    <select
-                      required
-                      className={inputClass}
-                      value={item.quality}
-                      onChange={(event) =>
-                        updateWorkload(item.id, "quality", event.target.value)
-                      }
-                    >
-                      {QUALITY_OPTIONS.map((quality) => (
-                        <option key={quality} value={quality}>
-                          {quality}
-                        </option>
-                      ))}
-                    </select>
+                    <details className="group relative mt-2">
+  <summary className="flex cursor-pointer list-none items-center justify-between rounded-xl border border-white/10 bg-[#0B1220] px-4 py-3 text-sm text-white">
+    <span>{item.quality}</span>
+    <span aria-hidden="true" className="h-2 w-2 rotate-45 border-b-2 border-r-2 border-cyan-400"></span>
+  </summary>
+  <div className="absolute left-0 right-0 z-50 mt-2 max-h-64 overflow-y-auto rounded-xl border border-cyan-400/30 bg-[#111A2B] p-2 shadow-2xl">
+    {QUALITY_OPTIONS.map((quality) => (
+      <button
+        key={quality}
+        type="button"
+        className={`block w-full rounded-lg px-4 py-3 text-left text-sm hover:bg-cyan-400/15 ${
+          item.quality === quality ? "bg-cyan-400/10 text-cyan-300" : "text-white"
+        }`}
+        onClick={(event) => {
+          updateWorkload(item.id, "quality", quality);
+          event.currentTarget.closest("details")?.removeAttribute("open");
+        }}
+      >
+        {quality}
+      </button>
+    ))}
+  </div>
+</details>
                   </label>
 
                   <label className={labelClass}>
@@ -1926,3 +1966,4 @@ const topAlternatives = sourceWorkload
     </main>
   );
 }
+
