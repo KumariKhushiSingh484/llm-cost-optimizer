@@ -366,6 +366,24 @@ const [shareError, setShareError] = useState("");
     }
   }
 
+  function updateWorkloadProvider(id: string, provider: Workload["provider"]) {
+    const updated = workloads.map((item) =>
+      item.id === id ? { ...item, provider, model: "" } : item
+    );
+
+    try {
+      saveSnapshot(updated);
+      setError("");
+      setSuccess(false);
+      setCostResult(null);
+    } catch {
+      setError(
+        "Your browser could not save the form data. Please check browser storage."
+      );
+      setSuccess(false);
+    }
+  }
+
   function addWorkload() {
     try {
       saveSnapshot([...workloads, createWorkload()]);
@@ -631,7 +649,7 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
           </Link>
 
           <p className="mt-8 text-sm font-semibold uppercase tracking-[0.2em] text-cyan-400">
-            METERLINE - LLM COST OPTIMIZER
+            SPENDLENS - LLM COST OPTIMIZER
           </p>
 
           <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl lg:text-5xl">
@@ -1068,14 +1086,12 @@ async function handleSubmit(event: FormEvent<HTMLFormElement>) {
                       required
                       className={inputClass}
                       value={item.provider}
-                      onChange={(event) => {
-                        updateWorkload(
+                      onChange={(event) =>
+                        updateWorkloadProvider(
                           item.id,
-                          "provider",
-                          event.target.value
-                        );
-                        updateWorkload(item.id, "model", "");
-                      }}
+                          event.target.value as Workload["provider"]
+                        )
+                      }
                     >
                       {PROVIDERS.map((provider) => (
                         <option key={provider} value={provider}>
@@ -1874,11 +1890,11 @@ const topAlternatives = sourceWorkload
                 </h3>
                 <p className="mt-2 text-sm leading-6 text-gray-300">
                   This estimate indicates more than $1,000 in potential
-                  monthly savings. Meterline can help teams validate model
+                  monthly savings. SpendLens can help teams validate model
                   quality and implement an optimization plan.
                 </p>
                 <p className="mt-3 text-xs text-gray-400">
-                  Configure Meterline's verified contact destination before
+                  Configure SpendLens's verified contact destination before
                   publishing this call to action.
                 </p>
               </div>
